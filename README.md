@@ -18,7 +18,11 @@ The API serves a one-page demo at `/`: describe a money situation, answer the ag
 
 The page is plain HTML, CSS, and JavaScript in `public/`, served by the same Hono app as the API. Because it shares the API's origin, there is no CORS setup, no second host, and no extra configuration: deploying the API deploys the page. It sends a strict Content-Security-Policy, renders model text as text only, and shows friendly messages for rate limits (it tells the per-visitor limit from the daily cap by `Retry-After`), timeouts, and provider failures.
 
-The live demo link and a short recording are added with the final deploy.
+**Live demo: <https://dascet-ai-engine-production.up.railway.app/>**. It is limited to 5 questions a minute per visitor and 300 a day in total, so it can show "try again tomorrow" late in a busy day. The first visit after a quiet period takes a second or two longer while the service wakes up.
+
+A short recording of the clarify-then-recommend flow, for when the demo has reached its daily limit:
+
+https://github.com/user-attachments/assets/ab14b4d7-0455-4562-b91b-a035238b7a37
 
 ## What I'm Learning
 
@@ -190,7 +194,8 @@ asked to correct itself.
 
 **Limits per request:** at most 4 model calls, 2 searches, 4,096 output
 tokens per call, 1 clarifying question per conversation, and 45 seconds in
-total. If the agent can't finish within its calls, it returns a fixed
+total (in the Completion check, 43 requests took a median of 5.2 seconds and
+at most 10.5). If the agent can't finish within its calls, it returns a fixed
 clarifying question instead (or a `502` if one was already asked). Each
 Claude call waits at most 20 seconds and is retried once; each Voyage AI
 embedding waits at most 10 seconds and is retried once. The 45-second budget
@@ -391,7 +396,7 @@ so paid calls are always an explicit step.
 
 ✅ **Phases 1–7 complete** — embeddings and vector search, prompt engineering, the agentic API, deployment, evaluation, and governance and security
 
-🚧 **Completion in progress** — review fixes, a time budget and cancellation per request, simplified configuration with offline CI, dependency updates, the demo page, and this documentation. Final verification and the live demo link come with the last deploy
+✅ **Completion phase complete** (2026-11-28) — review fixes, a time budget and cancellation per request, simplified configuration with offline CI, dependency updates (`npm audit`: 0 vulnerabilities), the [live demo](https://dascet-ai-engine-production.up.railway.app/), and this documentation. Final check: the deployed API passed the full smoke test, and a paid run of all 43 eval cases passed the regression check with 0 regressions ([EVALUATION.md](EVALUATION.md#completion-check-2026-11-28))
 
 ---
 
