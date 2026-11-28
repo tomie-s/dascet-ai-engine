@@ -32,7 +32,7 @@
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
     "build": "tsc",
-    "typecheck": "tsc --noEmit && tsc -p experiments/tsconfig.json --noEmit && tsc -p scripts/tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p experiments/tsconfig.json --noEmit && tsc -p scripts/tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit && tsc -p tsconfig.public.json"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.52.0",
