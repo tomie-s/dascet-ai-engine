@@ -163,13 +163,13 @@ test("the largest valid body is under the size limit", async () => {
   assert.equal((await postTurns(route, JSON.parse(body).turns)).status, 200);
 });
 
-test("unexpected errors return a generic JSON 500 and log only the name and message", async () => {
+test("unexpected errors return a generic JSON 500 and log only allowlisted fields", async () => {
   const { Hono } = await import("hono");
   const { handleUnexpectedError, UNEXPECTED_ERROR_MESSAGE } = await import("../src/app.js");
   const secret = "sk-sentinel-should-not-leak";
   const failing = new Hono();
   failing.get("/", () => {
-    const error = new Error("boom");
+    const error = new Error("boom with user text");
     Object.assign(error, { request: { headers: { authorization: secret } } });
     throw error;
   });
@@ -186,8 +186,12 @@ test("unexpected errors return a generic JSON 500 and log only the name and mess
     console.error = originalError;
   }
 
-  assert.deepEqual(logged, ["Unhandled request error", { name: "Error", message: "boom" }]);
+  assert.equal(logged[0], "Unhandled request error");
+  const fields = logged[1] as Record<string, unknown>;
+  assert.deepEqual(Object.keys(fields).sort(), ["at", "error"]);
+  assert.equal(fields.error, "Error");
   assert.ok(!JSON.stringify(logged).includes(secret));
+  assert.ok(!JSON.stringify(logged).includes("boom"));
 });
 
 for (const testCase of [
@@ -201,3 +205,175 @@ for (const testCase of [
     assert.deepEqual(await response.json(), { error: "Not found." });
   });
 }
+
+// --- rate limit in the production app composition ---
+
+const { createApp } = await import("../src/app.js");
+const { createRateLimiter } = await import("../src/lib/rate-limit.js");
+
+function limitedApp() {
+  let agentRuns = 0;
+  const app = createApp({
+    rateLimiter: createRateLimiter({
+      limits: {
+        perClient: { limit: 1, windowMs: 60_000 },
+        global: { limit: 100, windowMs: 60_000 },
+      },
+      clientKey: () => "client",
+    }),
+    recommend: createRecommendRoute(async () => {
+      agentRuns += 1;
+      return { type: "clarification", question: "What?" };
+    }),
+  });
+  return { app, runs: () => agentRuns };
+}
+
+const recommendPost = {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ turns: [user("invest")] }),
+};
+
+test("other methods on /recommend never use the recommendation budget", async () => {
+  const { app } = limitedApp();
+  for (const method of ["GET", "HEAD", "OPTIONS", "GET", "HEAD", "OPTIONS"]) {
+    assert.equal((await app.request("/recommend", { method })).status, 404, method);
+  }
+  assert.equal((await app.request("/recommend", recommendPost)).status, 200);
+  assert.equal((await app.request("/recommend", recommendPost)).status, 429);
+});
+
+test("/health is never rate limited", async () => {
+  const { app } = limitedApp();
+  assert.equal((await app.request("/recommend", recommendPost)).status, 200);
+  assert.equal((await app.request("/recommend", recommendPost)).status, 429);
+  for (let i = 0; i < 5; i++) assert.equal((await app.request("/health")).status, 200);
+});
+
+test("a rate-limited POST does not run the agent", async () => {
+  const { app, runs } = limitedApp();
+  await app.request("/recommend", recommendPost);
+  await app.request("/recommend", recommendPost);
+  assert.equal(runs(), 1);
+});
+
+// --- deadlines, cancellation, and failure categories ---
+
+const { CLIENT_CLOSED_STATUS, TIMEOUT_MESSAGE, PROVIDER_FAILURE_MESSAGE } = await import(
+  "../src/routes/recommend.js"
+);
+const { UNEXPECTED_ERROR_MESSAGE: GENERIC_500 } = await import("../src/lib/errors.js");
+const { AgentError } = await import("../src/lib/agent.js");
+
+/** Captures console.log and console.error for one test. */
+function captureLogs(t: import("node:test").TestContext) {
+  const lines: unknown[][] = [];
+  t.mock.method(console, "log", (...args: unknown[]) => lines.push(args));
+  t.mock.method(console, "error", (...args: unknown[]) => lines.push(args));
+  return lines;
+}
+
+/** Resolves only when the signal aborts, then rejects like an aborted SDK call. */
+const waitForAbort = (signal: AbortSignal) =>
+  new Promise<never>((_, reject) =>
+    signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true })
+  );
+
+test("a run that outlasts the budget returns 504 within the budget", async (t) => {
+  const lines = captureLogs(t);
+  const route = createRecommendRoute((_turns, { signal }) => waitForAbort(signal), {
+    budgetMs: 50,
+  });
+
+  const start = performance.now();
+  const response = await postTurns(route, [user("invest")]);
+
+  assert.ok(performance.now() - start < 1_000);
+  assert.equal(response.status, 504);
+  assert.deepEqual(await response.json(), { error: TIMEOUT_MESSAGE });
+  const [label, fields] = lines.at(-1) as [string, Record<string, unknown>];
+  assert.equal(label, "Recommendation request");
+  assert.equal(fields.status, 504);
+  assert.equal(fields.outcome, "timeout");
+});
+
+test("a client disconnect aborts the run and is logged as cancelled", async (t) => {
+  const lines = captureLogs(t);
+  const controller = new AbortController();
+  let runSignal: AbortSignal | undefined;
+  const route = createRecommendRoute((_turns, { signal }) => {
+    runSignal = signal;
+    setTimeout(() => controller.abort("client went away"), 10);
+    return waitForAbort(signal);
+  });
+
+  const response = await route.request("/", { ...recommendPost, signal: controller.signal });
+
+  assert.equal(runSignal?.aborted, true);
+  assert.equal(response.status, CLIENT_CLOSED_STATUS);
+  const fields = (lines.at(-1) as [string, Record<string, unknown>])[1];
+  assert.equal(fields.outcome, "cancelled");
+  assert.equal(fields.status, CLIENT_CLOSED_STATUS);
+});
+
+test("an agent that cannot finish is a 502 categorised as agent_exhausted", async (t) => {
+  const lines = captureLogs(t);
+  const route = createRecommendRoute(async () => {
+    throw new AgentError("The agent did not reach a final answer");
+  });
+
+  const response = await postTurns(route, [user("invest")]);
+
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), { error: PROVIDER_FAILURE_MESSAGE });
+  assert.equal((lines.at(-1) as [string, Record<string, unknown>])[1].outcome, "agent_exhausted");
+});
+
+test("an application fault is a generic 500, not a provider 502", async (t) => {
+  const lines = captureLogs(t);
+  const route = createRecommendRoute(async () => {
+    throw new TypeError("Cannot read properties of undefined (reading 'tools') in user text");
+  });
+
+  const response = await postTurns(route, [user("invest")]);
+
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: GENERIC_500 });
+  const fields = (lines.at(-1) as [string, Record<string, unknown>])[1];
+  assert.equal(fields.outcome, "unexpected");
+  assert.equal(fields.error, "TypeError");
+  assert.ok(!JSON.stringify(lines).includes("user text"));
+});
+
+test("each request logs one line of counts and timings, never conversation text", async (t) => {
+  const lines = captureLogs(t);
+  const secret = "my SIN is 123-456-789";
+  const route = createRecommendRoute(async (_turns, { stats }) => {
+    stats.calls = 2;
+    stats.outcome = "clarification";
+    return { type: "clarification", question: "What?" };
+  });
+
+  await postTurns(route, [user(secret)]);
+
+  assert.equal(lines.length, 1);
+  const [label, fields] = lines[0] as [string, Record<string, unknown>];
+  assert.equal(label, "Recommendation request");
+  assert.deepEqual(Object.keys(fields).sort(), [
+    "cacheReadTokens",
+    "cacheWriteTokens",
+    "calls",
+    "durationMs",
+    "inputTokens",
+    "modelMs",
+    "outcome",
+    "outputTokens",
+    "searchMs",
+    "searches",
+    "status",
+  ]);
+  assert.equal(fields.status, 200);
+  assert.equal(fields.outcome, "clarification");
+  assert.ok(!JSON.stringify(lines).includes(secret));
+});

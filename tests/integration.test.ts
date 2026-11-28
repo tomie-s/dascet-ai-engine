@@ -20,7 +20,9 @@ type AgentDeps = import("../src/lib/agent.js").AgentDeps;
 mock.method(console, "log", () => {});
 
 function apiWith(deps: AgentDeps) {
-  return createRecommendRoute((turns) => runAgent(turns, deps));
+  return createRecommendRoute((turns, { signal, stats }) =>
+    runAgent(turns, deps, { signal, stats })
+  );
 }
 
 async function post(route: ReturnType<typeof apiWith>, body: unknown) {
@@ -97,52 +99,97 @@ test("a vague request is clarified, then the answer is recommended", async () =>
 
 // --- provider failures ---
 
-test("a Claude API failure returns a generic 502 without leaking secrets", async (t) => {
-  const secret = "sk-ant-sentinel-should-not-leak";
-  const logged: unknown[][] = [];
-  t.mock.method(console, "error", (...args: unknown[]) => {
-    logged.push(args);
+const { ProviderError } = await import("../src/lib/errors.js");
+const { VoyageAIError } = await import("voyageai");
+
+/** Planted in each provider error's message and body; it must never reach a log or response. */
+const SENTINEL = "user-content-sentinel-my-SIN-046-454-286";
+
+const providerFailures = [
+  {
+    provider: "anthropic",
+    failAt: "model",
+    error: () =>
+      new ProviderError(
+        "anthropic",
+        Anthropic.APIError.generate(
+          529,
+          {
+            type: "error",
+            error: { type: "overloaded_error", message: `Overloaded: ${SENTINEL}` },
+          },
+          `529 ${SENTINEL}`,
+          new Headers({ "x-api-key": `sk-ant-${SENTINEL}`, "request-id": "req_123" })
+        )
+      ),
+    expected: {
+      provider: "anthropic",
+      error: "InternalServerError",
+      status: 529,
+      type: "overloaded_error",
+      requestId: "req_123",
+    },
+  },
+  {
+    provider: "voyage",
+    failAt: "search",
+    error: () =>
+      new ProviderError(
+        "voyage",
+        new VoyageAIError({
+          message: `Status 429: ${SENTINEL}`,
+          statusCode: 429,
+          body: { detail: SENTINEL },
+        })
+      ),
+    expected: { provider: "voyage", error: "VoyageAIError", status: 429 },
+  },
+  {
+    provider: "supabase",
+    failAt: "search",
+    error: () =>
+      new ProviderError("supabase", {
+        message: `relation error near ${SENTINEL}`,
+        details: SENTINEL,
+        hint: null,
+        code: "57014",
+      }),
+    expected: { provider: "supabase", error: "object", code: "57014" },
+  },
+] as const;
+
+for (const failure of providerFailures) {
+  test(`a ${failure.provider} failure returns a generic 502 and logs no provider text`, async (t) => {
+    const logged: unknown[][] = [];
+    t.mock.method(console, "error", (...args: unknown[]) => {
+      logged.push(args);
+    });
+    const { deps } = harness([reply([toolUse("search_tools", { query: "investing" })])]);
+    if (failure.failAt === "model") {
+      deps.createMessage = async () => {
+        throw failure.error();
+      };
+    } else {
+      deps.searchTools = async () => {
+        throw failure.error();
+      };
+    }
+
+    const { status, text } = await post(apiWith(deps), {
+      turns: [{ role: "user", content: "I want to start investing" }],
+    });
+
+    assert.equal(status, 502);
+    assert.deepEqual(JSON.parse(text), { error: "The recommendation could not be generated." });
+    assert.ok(!text.includes(SENTINEL));
+    assert.equal(logged.length, 1);
+    assert.ok(!JSON.stringify(logged).includes(SENTINEL));
+    const fields = logged[0][1] as Record<string, unknown>;
+    assert.equal(fields.outcome, failure.provider);
+    for (const [key, value] of Object.entries(failure.expected))
+      assert.equal(fields[key], value, key);
   });
-  const { deps } = harness([]);
-  deps.createMessage = async () => {
-    throw Anthropic.APIError.generate(
-      500,
-      { type: "error", error: { type: "api_error", message: "Internal server error" } },
-      undefined,
-      new Headers({ "x-api-key": secret })
-    );
-  };
-
-  const { status, text } = await post(apiWith(deps), {
-    turns: [{ role: "user", content: "I want to start investing" }],
-  });
-
-  assert.equal(status, 502);
-  assert.deepEqual(JSON.parse(text), { error: "The recommendation could not be generated." });
-  assert.ok(!text.includes(secret));
-  assert.equal(logged.length, 1);
-  assert.ok(!JSON.stringify(logged).includes(secret));
-});
-
-test("a catalogue search failure returns a generic 502", async (t) => {
-  const logged: unknown[][] = [];
-  t.mock.method(console, "error", (...args: unknown[]) => {
-    logged.push(args);
-  });
-  const { deps } = harness([reply([toolUse("search_tools", { query: "investing" })])]);
-  deps.searchTools = async () => {
-    throw new Error("Vector search failed: connection refused");
-  };
-
-  const { status, text } = await post(apiWith(deps), {
-    turns: [{ role: "user", content: "I want to start investing" }],
-  });
-
-  assert.equal(status, 502);
-  assert.deepEqual(JSON.parse(text), { error: "The recommendation could not be generated." });
-  assert.ok(!text.includes("Vector search failed"));
-  assert.match(JSON.stringify(logged), /Vector search failed/);
-});
+}
 
 // --- validation stops costs ---
 

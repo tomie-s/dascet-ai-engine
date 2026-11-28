@@ -1,8 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
+import { callProvider } from "./errors.js";
 import { AGENT_SYSTEM_PROMPT, type PromptTool, serializePromptData } from "./prompt.js";
 import { type Recommendation, validateRecommendation } from "./recommendation-response.js";
 import { searchTools } from "./recommender.js";
+import { PROVIDER_POLICY } from "./timeouts.js";
 import {
   AGENT_LIMITS,
   AGENT_MODEL,
@@ -73,11 +75,48 @@ export type AgentResult = (
   | ({ type: "clarification" } & Clarification)
 ) & { usage?: AgentUsage };
 
-export type AgentOptions = { includeUsage?: boolean };
+/** Counts and timings for one run. The route logs them; no conversation text is kept. */
+export type RunStats = {
+  outcome: string;
+  searches: number;
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Time spent waiting for Claude and for searches, in milliseconds. */
+  modelMs: number;
+  searchMs: number;
+};
+
+export function newRunStats(): RunStats {
+  return {
+    outcome: "fallback",
+    searches: 0,
+    calls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    modelMs: 0,
+    searchMs: 0,
+  };
+}
+
+export type AgentOptions = {
+  includeUsage?: boolean;
+  /** Aborted when the client disconnects or the request runs out of time. */
+  signal?: AbortSignal;
+  /** Filled in as the run progresses, including when it fails. */
+  stats?: RunStats;
+};
 
 export type AgentDeps = {
-  createMessage: (params: Anthropic.MessageCreateParamsNonStreaming) => Promise<Anthropic.Message>;
-  searchTools: (query: string) => Promise<PromptTool[]>;
+  createMessage: (
+    params: Anthropic.MessageCreateParamsNonStreaming,
+    signal?: AbortSignal
+  ) => Promise<Anthropic.Message>;
+  searchTools: (query: string, signal?: AbortSignal) => Promise<PromptTool[]>;
 };
 
 export class AgentError extends Error {
@@ -99,16 +138,31 @@ let anthropicClient: Anthropic | undefined;
 
 function defaultDeps(): AgentDeps {
   return {
-    createMessage: (params) => {
+    createMessage: (params, signal) => {
       if (!anthropicClient) {
         const apiKey = process.env.ANTHROPIC_API_KEY;
         if (!apiKey) throw new Error("The Anthropic API key is not configured");
-        anthropicClient = new Anthropic({ apiKey });
+        anthropicClient = new Anthropic({
+          apiKey,
+          timeout: PROVIDER_POLICY.anthropic.timeoutMs,
+          maxRetries: PROVIDER_POLICY.anthropic.maxRetries,
+        });
       }
-      return anthropicClient.messages.create(params);
+      const client = anthropicClient;
+      return callProvider("anthropic", () => client.messages.create(params, { signal }));
     },
     searchTools,
   };
+}
+
+/** Adds the time `run` takes to `stats[key]`, whether it succeeds or fails. */
+async function timed<T>(stats: RunStats, key: "modelMs" | "searchMs", run: () => Promise<T>) {
+  const start = performance.now();
+  try {
+    return await run();
+  } finally {
+    stats[key] += Math.round(performance.now() - start);
+  }
 }
 
 type StepOutcome = { done: AgentResult } | { toolResult: string; isError: boolean };
@@ -117,6 +171,7 @@ type StepOutcome = { done: AgentResult } | { toolResult: string; isError: boolea
  * Bounded agent loop: Claude decides whether to search, clarify, or
  * recommend, using only the three agent tools. Every model call counts
  * toward AGENT_LIMITS.maxModelCalls, including retries after rejected calls.
+ * No new model call or search starts once `options.signal` is aborted.
  */
 export async function runAgent(
   turns: Turn[],
@@ -129,19 +184,13 @@ export async function runAgent(
   }));
   const alreadyClarified = turns.some((turn) => turn.role === "assistant");
   const candidates = new Map<string, PromptTool>();
-  let searches = 0;
-  const usage = {
-    calls: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-  };
-  let outcome = "fallback";
+  const { signal } = options;
+  const stats = options.stats ?? newRunStats();
 
   function finish(result: AgentResult): AgentResult {
     if (!options.includeUsage) return result;
-    return { ...result, usage: { model: AGENT_MODEL, outcome, searches, ...usage } };
+    const { modelMs: _modelMs, searchMs: _searchMs, ...counts } = stats;
+    return { ...result, usage: { model: AGENT_MODEL, ...counts } };
   }
 
   function error(message: string): StepOutcome {
@@ -159,11 +208,13 @@ export async function runAgent(
 
     switch (call.name) {
       case "search_tools": {
-        if (searches >= AGENT_LIMITS.maxSearches) {
+        if (stats.searches >= AGENT_LIMITS.maxSearches) {
           return error("Search limit reached. Use the search results you already have.");
         }
-        searches += 1;
-        const results = await deps.searchTools(call.input.query);
+        signal?.throwIfAborted();
+        stats.searches += 1;
+        const query = call.input.query;
+        const results = await timed(stats, "searchMs", () => deps.searchTools(query, signal));
         for (const result of results) candidates.set(result.id, result);
         return {
           toolResult:
@@ -192,69 +243,74 @@ export async function runAgent(
         } catch (caught) {
           return error(
             `${caught instanceof Error ? caught.message : "Invalid recommendation"}. ` +
-              "Only submit products returned by search_tools, each once, with the exact ID and name."
+              "Only submit products returned by search_tools, each once, with the exact ID and name, " +
+              "and only products available in Canada when any search returned one."
           );
         }
       }
     }
   }
 
-  try {
-    while (usage.calls < AGENT_LIMITS.maxModelCalls) {
-      const response = await deps.createMessage({
-        model: AGENT_MODEL,
-        max_tokens: AGENT_LIMITS.maxTokensPerCall,
-        system: [{ type: "text", text: AGENT_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-        tools: AGENT_TOOLS,
-        tool_choice: { type: "auto", disable_parallel_tool_use: true },
-        messages,
-      });
+  while (stats.calls < AGENT_LIMITS.maxModelCalls) {
+    signal?.throwIfAborted();
+    stats.calls += 1;
+    const response = await timed(stats, "modelMs", () =>
+      deps.createMessage(
+        {
+          model: AGENT_MODEL,
+          max_tokens: AGENT_LIMITS.maxTokensPerCall,
+          system: [
+            { type: "text", text: AGENT_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
+          ],
+          tools: AGENT_TOOLS,
+          tool_choice: { type: "auto", disable_parallel_tool_use: true },
+          messages,
+        },
+        signal
+      )
+    );
 
-      usage.calls += 1;
-      usage.inputTokens += response.usage.input_tokens;
-      usage.outputTokens += response.usage.output_tokens;
-      usage.cacheReadTokens += response.usage.cache_read_input_tokens ?? 0;
-      usage.cacheWriteTokens += response.usage.cache_creation_input_tokens ?? 0;
+    stats.inputTokens += response.usage.input_tokens;
+    stats.outputTokens += response.usage.output_tokens;
+    stats.cacheReadTokens += response.usage.cache_read_input_tokens ?? 0;
+    stats.cacheWriteTokens += response.usage.cache_creation_input_tokens ?? 0;
 
-      if (response.stop_reason === "refusal") {
-        outcome = "refusal";
-        break;
-      }
-
-      // Pass the content back unchanged: thinking blocks must be preserved.
-      messages.push({ role: "assistant", content: response.content });
-
-      const toolUse = response.content.find(
-        (block): block is Anthropic.ToolUseBlock => block.type === "tool_use"
-      );
-      if (!toolUse) {
-        messages.push({ role: "user", content: TOOL_REMINDER });
-        continue;
-      }
-
-      const step = await handleToolCall(toolUse);
-      if ("done" in step) {
-        outcome = step.done.type;
-        return finish(step.done);
-      }
-
-      messages.push({
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: toolUse.id,
-            content: step.toolResult,
-            is_error: step.isError,
-          },
-        ],
-      });
+    if (response.stop_reason === "refusal") {
+      stats.outcome = "refusal";
+      break;
     }
-  } finally {
-    // Counts only: user content is never logged.
-    console.log("Agent run", { outcome, searches, ...usage });
+
+    // Pass the content back unchanged: thinking blocks must be preserved.
+    messages.push({ role: "assistant", content: response.content });
+
+    const toolUse = response.content.find(
+      (block): block is Anthropic.ToolUseBlock => block.type === "tool_use"
+    );
+    if (!toolUse) {
+      messages.push({ role: "user", content: TOOL_REMINDER });
+      continue;
+    }
+
+    const step = await handleToolCall(toolUse);
+    if ("done" in step) {
+      stats.outcome = step.done.type;
+      return finish(step.done);
+    }
+
+    messages.push({
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: toolUse.id,
+          content: step.toolResult,
+          is_error: step.isError,
+        },
+      ],
+    });
   }
 
   if (!alreadyClarified) return finish({ type: "clarification", ...FALLBACK_CLARIFICATION });
+  stats.outcome = "agent_exhausted";
   throw new AgentError("The agent did not reach a final answer");
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseModelResponse } from "../src/lib/recommendation-response.js";
+import { parseModelResponse, validateRecommendation } from "../src/lib/recommendation-response.js";
 
 const candidates = [
   { id: "one", name: "Product One" },
@@ -57,5 +57,36 @@ test("rejects malformed model output", () => {
   assert.throws(() => parseModelResponse("not JSON", candidates));
   assert.throws(() =>
     parseModelResponse(JSON.stringify({ tools: [], explanation: "" }), candidates)
+  );
+});
+
+test("rejects whitespace-only why and explanation", () => {
+  const blankWhy = { ...validResponse, tools: [{ ...validResponse.tools[0], why: "   " }] };
+  const blankExplanation = { ...validResponse, explanation: " \n\t " };
+
+  assert.throws(() => parseModelResponse(JSON.stringify(blankWhy), candidates));
+  assert.throws(() => parseModelResponse(JSON.stringify(blankExplanation), candidates));
+});
+
+test("the Canada-only rule applies to the whole candidate pool", () => {
+  const pool = [
+    { id: "one", name: "Product One", canadian_available: true },
+    { id: "abroad", name: "Abroad", canadian_available: false },
+  ];
+  const abroad = { id: "abroad", name: "Abroad", why: "Elsewhere." };
+
+  const mixed = { ...validResponse, tools: [validResponse.tools[0], abroad] };
+  assert.throws(() => validateRecommendation(mixed, pool), /unavailable in Canada/);
+  assert.throws(
+    () => validateRecommendation({ ...validResponse, tools: [abroad] }, pool),
+    /unavailable in Canada/
+  );
+  assert.deepEqual(validateRecommendation(validResponse, pool), validResponse);
+
+  // Only non-Canadian candidates: the fallback is allowed.
+  const abroadOnly = [pool[1]];
+  assert.deepEqual(
+    validateRecommendation({ ...validResponse, tools: [abroad] }, abroadOnly).tools,
+    [abroad]
   );
 });
