@@ -1,6 +1,8 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
-import { supabase } from "../src/lib/supabase.js";
+import { supabaseFromEnv } from "../src/lib/supabase.js";
+
+const supabase = supabaseFromEnv();
 
 const EXPECTED_TOTAL = 210;
 const EXPECTED_APPROVED = 205;

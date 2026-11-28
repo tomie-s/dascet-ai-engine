@@ -22,8 +22,8 @@ The API has no accounts and keeps no conversation state. Each request carries th
 | Where | What it receives | Code |
 |---|---|---|
 | **Anthropic** (Claude Haiku 5.5) | The conversation as sent by the client (user turns, and the assistant turn the client sends back), the system prompt, and the search results. Only the system prompt is marked for prompt caching | `src/lib/agent.ts` |
-| **Voyage AI** (`voyage-3-lite`) | The search query the agent writes, with a fixed prefix (up to 300 characters). It is not the raw user message, but it can include details the user gave, such as their bank or situation | `searchTools` in `src/lib/recommender.ts` |
-| **Supabase** | The query embedding (a list of numbers) and product IDs. No text from the user | `searchTools` in `src/lib/recommender.ts` |
+| **Voyage AI** (`voyage-3-lite`) | The search query the agent writes, with a fixed prefix (up to 300 characters). It is not the raw user message, but it can include details the user gave, such as their bank or situation | `src/lib/search.ts` |
+| **Supabase** | The query embedding (a list of numbers) and product IDs. No text from the user | `src/lib/search.ts` |
 | **Application logs** (Railway) | One line per request: status, outcome, durations, and counts (model calls, searches, tokens). A failure adds only allowlisted fields: error class, HTTP status, the provider's short error type, request ID, database error code, or where an unexpected error was thrown. Error messages, response bodies, headers, and user messages are never logged | `src/lib/errors.ts`, `src/routes/recommend.ts`, `src/app.ts` |
 | **Server memory** | The client IP of recent requests, for rate limiting. Held until the daily window resets or the server restarts or sleeps (at most about 24 hours), and never written to disk | `src/lib/rate-limit.ts` |
 

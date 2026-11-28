@@ -1,6 +1,11 @@
 import "dotenv/config";
 import { serve } from "@hono/node-server";
+import { createApp } from "./app.js";
 import { type Config, ConfigError, loadConfig } from "./config.js";
+import { runAgent } from "./lib/agent.js";
+import { createRateLimiter } from "./lib/rate-limit.js";
+import { createServices } from "./lib/services.js";
+import { createRecommendRoute } from "./routes/recommend.js";
 
 function loadConfigOrExit(): Config {
   try {
@@ -14,11 +19,23 @@ function loadConfigOrExit(): Config {
   }
 }
 
+// The one place the app is assembled: validated config, then the provider clients
+// (built once), then the routes. Nothing else reads the environment.
 const config = loadConfigOrExit();
+const services = createServices(config);
 
-// Imported after validation so a misconfigured server fails with the full list
-// of problems above rather than the first module-level throw.
-const { app } = await import("./app.js");
+const app = createApp({
+  recommend: createRecommendRoute((turns, { signal, stats }) =>
+    runAgent(turns, services, {
+      includeUsage: config.includeUsage,
+      model: config.agentModel,
+      signal,
+      stats,
+    })
+  ),
+  // Production only, so local eval runs (43 requests back to back) are not limited.
+  rateLimiter: config.production ? createRateLimiter() : undefined,
+});
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`Dascet AI Engine listening on port ${info.port}`);

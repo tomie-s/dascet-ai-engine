@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { AgentDeps, Turn } from "../src/lib/agent.js";
 import type { PromptTool } from "../src/lib/prompt.js";
-import { AGENT_MODEL } from "../src/lib/tools.js";
+import { DEFAULT_AGENT_MODEL } from "../src/lib/tools.js";
 
 /** Shared fakes for the agent and integration tests. No network or paid calls. */
 
@@ -36,7 +36,7 @@ export function reply(
     id: "msg_test",
     type: "message",
     role: "assistant",
-    model: AGENT_MODEL,
+    model: DEFAULT_AGENT_MODEL,
     content,
     stop_reason: stopReason,
     stop_sequence: null,

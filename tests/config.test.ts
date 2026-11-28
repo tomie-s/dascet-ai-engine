@@ -26,7 +26,22 @@ test("valid environment loads with default port", () => {
     voyageApiKey: validEnv.VOYAGE_API_KEY,
     anthropicApiKey: validEnv.ANTHROPIC_API_KEY,
     port: 3000,
+    agentModel: "claude-haiku-5-5",
+    includeUsage: false,
+    production: false,
   });
+});
+
+test("the model override, usage flag, and production flag come from the environment", () => {
+  const config = loadConfig({
+    ...validEnv,
+    AGENT_MODEL: " claude-sonnet-5-5 ",
+    EVAL_INCLUDE_USAGE: "1",
+  });
+  assert.equal(config.agentModel, "claude-sonnet-5-5");
+  assert.equal(config.includeUsage, true);
+  assert.equal(loadConfig({ ...validEnv, NODE_ENV: "production" }).production, true);
+  assert.equal(loadConfig({ ...validEnv, AGENT_MODEL: "  " }).agentModel, "claude-haiku-5-5");
 });
 
 test("explicit port is used", () => {

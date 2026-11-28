@@ -13,13 +13,10 @@ import {
   userTurn,
 } from "./helpers.js";
 
-process.env.SUPABASE_URL ??= "http://127.0.0.1:54321";
-process.env.SUPABASE_SERVICE_ROLE_KEY ??= "test-service-role-key";
-
 const { AgentError, FALLBACK_CLARIFICATION, newRunStats, runAgent, TOOL_REMINDER } = await import(
   "../src/lib/agent.js"
 );
-const { AGENT_MODEL, AGENT_TOOLS, AGENT_LIMITS } = await import("../src/lib/tools.js");
+const { DEFAULT_AGENT_MODEL, AGENT_TOOLS, AGENT_LIMITS } = await import("../src/lib/tools.js");
 const { AGENT_SYSTEM_PROMPT } = await import("../src/lib/prompt.js");
 type Turn = import("../src/lib/agent.js").Turn;
 
@@ -251,7 +248,7 @@ test("every call sends the same cached system prompt, tools, and limits", async 
   await runAgent([userTurn("investing")], deps);
 
   for (const request of requests) {
-    assert.equal(request.model, AGENT_MODEL);
+    assert.equal(request.model, DEFAULT_AGENT_MODEL);
     assert.equal(request.max_tokens, AGENT_LIMITS.maxTokensPerCall);
     assert.deepEqual(request.system, [
       { type: "text", text: AGENT_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
@@ -432,7 +429,7 @@ test("includeUsage adds the model and the run's counts to the result", async () 
   });
 
   assert.deepEqual(result.usage, {
-    model: AGENT_MODEL,
+    model: DEFAULT_AGENT_MODEL,
     outcome: "recommendation",
     searches: 1,
     calls: 2,

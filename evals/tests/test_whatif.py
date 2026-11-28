@@ -19,6 +19,7 @@ def products(http, supabase):
     return whatif.fetch_products(http, supabase_url, service_key)
 
 
+@pytest.mark.live
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
 def test_local_ranking_matches_real_search(case, http, supabase, products, embedding_cache):
     embedding = embedding_cache.get(settings.QUERY_PREFIX + query_text(case))

@@ -1,7 +1,5 @@
 import { type ErrorHandler, Hono, type MiddlewareHandler } from "hono";
 import { errorLogFields, UNEXPECTED_ERROR_MESSAGE } from "./lib/errors.js";
-import { createRateLimiter } from "./lib/rate-limit.js";
-import { recommendRoute } from "./routes/recommend.js";
 
 export { UNEXPECTED_ERROR_MESSAGE };
 
@@ -12,12 +10,13 @@ export const handleUnexpectedError: ErrorHandler = (error, context) => {
 };
 
 export type AppOptions = {
+  /** The POST /recommend route (createRecommendRoute). */
+  recommend: Hono;
   /** Applied to POST /recommend only, so other methods and /health never use the budget. */
   rateLimiter?: MiddlewareHandler;
-  recommend?: Hono;
 };
 
-export function createApp({ rateLimiter, recommend = recommendRoute }: AppOptions = {}) {
+export function createApp({ recommend, rateLimiter }: AppOptions) {
   const app = new Hono();
 
   app.get("/", (context) =>
@@ -38,8 +37,3 @@ export function createApp({ rateLimiter, recommend = recommendRoute }: AppOption
 
   return app;
 }
-
-// Production only, so local eval runs (43 requests back to back) are not limited.
-export const app = createApp({
-  rateLimiter: process.env.NODE_ENV === "production" ? createRateLimiter() : undefined,
-});

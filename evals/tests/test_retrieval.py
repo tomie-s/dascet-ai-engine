@@ -10,6 +10,7 @@ from harness.cases import load_cases, query_text
 CASES = [c for c in load_cases() if c["retrieval"] != "skip"]
 
 
+@pytest.mark.live
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
 def test_retrieval(case, request, http, supabase, catalogue, embedding_cache):
     try:

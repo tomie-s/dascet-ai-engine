@@ -110,7 +110,7 @@ def search(
     threshold: float = MATCH_THRESHOLD,
     count: int = MATCH_COUNT,
 ) -> list[dict]:
-    """Same RPC and Canada-only filter as searchTools in src/lib/recommender.ts."""
+    """Same RPC and Canada-only filter as searchTools in src/lib/search.ts."""
     response = client.post(
         f"{supabase_url}/rest/v1/rpc/match_financial_tools",
         json={"query_embedding": embedding, "match_threshold": threshold, "match_count": count},

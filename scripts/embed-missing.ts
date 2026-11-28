@@ -9,8 +9,10 @@
  */
 import "dotenv/config";
 import { VoyageAIClient } from "voyageai";
-import { supabase } from "../src/lib/supabase.js";
+import { supabaseFromEnv } from "../src/lib/supabase.js";
 import { exitCode, refreshEmbeddings, summaryLines, type Tool } from "./embed-refresh.js";
+
+const supabase = supabaseFromEnv();
 
 const voyage = new VoyageAIClient({ apiKey: process.env.VOYAGE_API_KEY });
 

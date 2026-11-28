@@ -24,6 +24,7 @@
     "embed:missing": "tsx scripts/embed-missing.ts",
     "eval:setup": "python3 -m venv evals/.venv && evals/.venv/bin/pip install -r evals/requirements.txt",
     "eval": "evals/.venv/bin/python -m pytest -c evals/pytest.ini evals/tests",
+    "eval:offline": "evals/.venv/bin/python -m pytest -c evals/pytest.ini evals/tests -m \"not live\"",
     "eval:check": "evals/.venv/bin/python -m pytest -c evals/pytest.ini evals/tests --check",
     "eval:compare": "PYTHONPATH=evals evals/.venv/bin/python -m harness.compare",
     "eval:sweep": "PYTHONPATH=evals evals/.venv/bin/python -m harness.sweep",

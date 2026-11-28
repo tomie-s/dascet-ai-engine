@@ -1,5 +1,5 @@
 """Engine settings the harness mirrors. tests/test_parity.py fails if these drift
-from src/lib/recommender.ts, so change both together."""
+from src/lib/search.ts, so change both together."""
 
 import re
 from pathlib import Path
@@ -27,5 +27,5 @@ PRICES = {
 def engine_default_model() -> str | None:
     """The default agent model in src/lib/tools.ts (AGENT_MODEL may override it at runtime)."""
     source = (REPO_ROOT / "src" / "lib" / "tools.ts").read_text()
-    match = re.search(r'export const AGENT_MODEL = [^;]*"([^"]+)";', source)
+    match = re.search(r'export const DEFAULT_AGENT_MODEL = "([^"]+)";', source)
     return match.group(1) if match else None

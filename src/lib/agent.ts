@@ -1,15 +1,12 @@
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { callProvider } from "./errors.js";
 import { AGENT_SYSTEM_PROMPT, type PromptTool, serializePromptData } from "./prompt.js";
 import { type Recommendation, validateRecommendation } from "./recommendation-response.js";
-import { searchTools } from "./recommender.js";
-import { PROVIDER_POLICY } from "./timeouts.js";
 import {
   AGENT_LIMITS,
-  AGENT_MODEL,
   AGENT_TOOLS,
   askClarifyingQuestionInputSchema,
+  DEFAULT_AGENT_MODEL,
   parseToolCall,
   type ToolCall,
   ToolCallError,
@@ -56,7 +53,7 @@ export const turnsSchema = z
 
 export type Turn = z.infer<typeof turnsSchema>[number];
 
-export type Clarification = { question: string; choices?: string[] };
+export type Clarification = z.infer<typeof askClarifyingQuestionInputSchema>;
 
 /** Per-run counts. Returned to clients only when the route enables it for evaluation. */
 export type AgentUsage = {
@@ -105,12 +102,15 @@ export function newRunStats(): RunStats {
 
 export type AgentOptions = {
   includeUsage?: boolean;
+  /** Defaults to DEFAULT_AGENT_MODEL; config.agentModel overrides it for evaluation runs. */
+  model?: string;
   /** Aborted when the client disconnects or the request runs out of time. */
   signal?: AbortSignal;
   /** Filled in as the run progresses, including when it fails. */
   stats?: RunStats;
 };
 
+/** Built once from the validated config by createServices (src/lib/services.ts); faked in tests. */
 export type AgentDeps = {
   createMessage: (
     params: Anthropic.MessageCreateParamsNonStreaming,
@@ -134,27 +134,6 @@ export const FALLBACK_CLARIFICATION: Clarification = {
 
 export const TOOL_REMINDER = "Respond by calling one of the tools.";
 
-let anthropicClient: Anthropic | undefined;
-
-function defaultDeps(): AgentDeps {
-  return {
-    createMessage: (params, signal) => {
-      if (!anthropicClient) {
-        const apiKey = process.env.ANTHROPIC_API_KEY;
-        if (!apiKey) throw new Error("The Anthropic API key is not configured");
-        anthropicClient = new Anthropic({
-          apiKey,
-          timeout: PROVIDER_POLICY.anthropic.timeoutMs,
-          maxRetries: PROVIDER_POLICY.anthropic.maxRetries,
-        });
-      }
-      const client = anthropicClient;
-      return callProvider("anthropic", () => client.messages.create(params, { signal }));
-    },
-    searchTools,
-  };
-}
-
 /** Adds the time `run` takes to `stats[key]`, whether it succeeds or fails. */
 async function timed<T>(stats: RunStats, key: "modelMs" | "searchMs", run: () => Promise<T>) {
   const start = performance.now();
@@ -175,14 +154,17 @@ type StepOutcome = { done: AgentResult } | { toolResult: string; isError: boolea
  */
 export async function runAgent(
   turns: Turn[],
-  deps: AgentDeps = defaultDeps(),
+  deps: AgentDeps,
   options: AgentOptions = {}
 ): Promise<AgentResult> {
   const messages: Anthropic.MessageParam[] = turns.map((turn) => ({
     role: turn.role,
     content: turn.content,
   }));
-  const alreadyClarified = turns.some((turn) => turn.role === "assistant");
+  const model = options.model ?? DEFAULT_AGENT_MODEL;
+  // Each assistant turn the client sends back is a clarifying question already asked.
+  const clarificationsAsked = turns.filter((turn) => turn.role === "assistant").length;
+  const canClarify = clarificationsAsked < AGENT_LIMITS.maxClarifications;
   const candidates = new Map<string, PromptTool>();
   const { signal } = options;
   const stats = options.stats ?? newRunStats();
@@ -190,7 +172,7 @@ export async function runAgent(
   function finish(result: AgentResult): AgentResult {
     if (!options.includeUsage) return result;
     const { modelMs: _modelMs, searchMs: _searchMs, ...counts } = stats;
-    return { ...result, usage: { model: AGENT_MODEL, ...counts } };
+    return { ...result, usage: { model, ...counts } };
   }
 
   function error(message: string): StepOutcome {
@@ -226,7 +208,7 @@ export async function runAgent(
       }
 
       case "ask_clarifying_question": {
-        if (alreadyClarified) {
+        if (!canClarify) {
           return error(
             "A clarifying question was already asked. Search and recommend from the user's answer."
           );
@@ -257,7 +239,7 @@ export async function runAgent(
     const response = await timed(stats, "modelMs", () =>
       deps.createMessage(
         {
-          model: AGENT_MODEL,
+          model,
           max_tokens: AGENT_LIMITS.maxTokensPerCall,
           system: [
             { type: "text", text: AGENT_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
@@ -310,7 +292,7 @@ export async function runAgent(
     });
   }
 
-  if (!alreadyClarified) return finish({ type: "clarification", ...FALLBACK_CLARIFICATION });
+  if (canClarify) return finish({ type: "clarification", ...FALLBACK_CLARIFICATION });
   stats.outcome = "agent_exhausted";
   throw new AgentError("The agent did not reach a final answer");
 }

@@ -8,9 +8,6 @@ import { harness, ROBO, reply, STARTER, submit, toolUse } from "./helpers.js";
  * loop run together; only Claude and the catalogue search are faked.
  */
 
-process.env.SUPABASE_URL ??= "http://127.0.0.1:54321";
-process.env.SUPABASE_SERVICE_ROLE_KEY ??= "test-service-role-key";
-
 const { runAgent } = await import("../src/lib/agent.js");
 const { createRecommendRoute, INVALID_REQUEST_MESSAGE } = await import(
   "../src/routes/recommend.js"

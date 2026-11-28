@@ -4,12 +4,12 @@ import re
 
 from harness import settings
 
-RECOMMENDER = (settings.REPO_ROOT / "src" / "lib" / "recommender.ts").read_text()
+RECOMMENDER = (settings.REPO_ROOT / "src" / "lib" / "search.ts").read_text()
 
 
 def _find(pattern: str) -> str:
     match = re.search(pattern, RECOMMENDER)
-    assert match, f"Pattern not found in src/lib/recommender.ts: {pattern}"
+    assert match, f"Pattern not found in src/lib/search.ts: {pattern}"
     return match.group(1)
 
 

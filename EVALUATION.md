@@ -6,7 +6,7 @@ This document records how the Dascet AI Engine's recommendation quality is measu
 
 The engine turns a plain-language request into a short list of financial products from Dascet's catalogue. It runs in two stages, and each stage is measured separately so a failure can be traced to the stage that caused it:
 
-- **Retrieval:** the request is embedded with Voyage AI (`voyage-3-lite`) and matched against the catalogue with pgvector (`match_financial_tools`, similarity threshold 0.45, top 5). Products available in Canada are returned whenever any match exists. See `src/lib/recommender.ts`.
+- **Retrieval:** the request is embedded with Voyage AI (`voyage-3-lite`) and matched against the catalogue with pgvector (`match_financial_tools`, similarity threshold 0.45, top 5). Products available in Canada are returned whenever any match exists. See `src/lib/search.ts`.
 - **Generation:** a bounded tool-use agent on `claude-haiku-5-5` decides whether to search, ask one clarifying question, or submit a recommendation. See `src/lib/agent.ts` and `src/lib/tools.ts`.
 
 A good response from a financial product recommender:
@@ -57,17 +57,18 @@ For debt cases, `includes_counselling` checks that a non-profit counselling opti
 
 ## 3. Metrics and method
 
-The harness is a pytest suite in `evals/`, written in Python. It does not import or change the TypeScript engine. It has seven groups of tests:
+The harness is a pytest suite in `evals/`, written in Python. It does not import or change the TypeScript engine. It has eight groups of tests. Tests marked `live` need the Supabase catalogue or the API; `npm run eval:offline` skips them and runs the rest with no secrets, and CI runs it on every push and pull request.
 
-| Tests | What they check | Cost |
-|---|---|---|
-| `test_parity.py` | The harness's copy of the retrieval settings (query prefix, threshold, count, Voyage model, Canada-only filter) still matches `src/lib/recommender.ts` | Free |
-| `test_dataset.py` | Every labelled product still exists in the catalogue with the same name and is approved; every labelled category exists | Free (one catalogue read) |
-| `test_retrieval.py` | Retrieval quality per case | Free when the query embedding is cached; otherwise missing queries are embedded in one Voyage request, only with `--embed` |
-| `test_e2e.py` | End-to-end quality per case through `POST /recommend` | One agent run per case, only with `--paid`; free with `--replay` |
-| `test_checks.py` | The wording, loan framing, and monitoring checks, each pinned to sentences from real runs | Free |
-| `test_whatif.py` | The what-if tool's local ranking matches the real search for every case, and the embedding script still builds product text the way the tool copies it | Free |
-| `test_regression.py` | The regression check's rules, on made-up results | Free |
+| Tests | What they check | Cost | Live |
+|---|---|---|---|
+| `test_parity.py` | The harness's copy of the retrieval settings (query prefix, threshold, count, Voyage model, Canada-only filter) still matches `src/lib/search.ts` | Free | No |
+| `test_dataset.py` | Every labelled product still exists in the catalogue with the same name and is approved; every labelled category exists | Free (one catalogue read) | Yes |
+| `test_retrieval.py` | Retrieval quality per case | Free when the query embedding is cached; otherwise missing queries are embedded in one Voyage request, only with `--embed` | Yes |
+| `test_e2e.py` | End-to-end quality per case through `POST /recommend` | One agent run per case, only with `--paid`; free with `--replay` | Yes |
+| `test_checks.py` | The wording, loan framing, and monitoring checks, each pinned to sentences from real runs | Free | No |
+| `test_contract.py` | The schema check accepts and rejects the shared response fixtures in `tests/fixtures/responses.json` exactly as the engine's Zod schemas do, and malformed responses are scored as schema failures | Free | No |
+| `test_whatif.py` | The what-if tool's local ranking matches the real search for every case (live), and the embedding script still builds product text the way the tool copies it | Free | Partly |
+| `test_regression.py` | The regression check's rules, on made-up results, including when the retrieval snapshot may be rewritten | Free | No |
 
 Deterministic metrics are the primary signal. No LLM-as-judge is used. If one is added later, its scores are secondary and must be spot-checked by hand.
 
@@ -312,7 +313,10 @@ Requires Python 3.12 or later and the `.env` values from the main README (`SUPAB
 # One-time setup: creates evals/.venv and installs pytest, httpx, python-dotenv
 npm run eval:setup
 
-# Free: parity, dataset, and retrieval tests (uses cached query embeddings)
+# Free and offline, no secrets (what CI runs): parity, checks, contract, and regression rules
+npm run eval:offline
+
+# Free: also the dataset and retrieval tests (reads Supabase; uses cached query embeddings)
 npm run eval
 
 # Also embed queries missing from the cache (paid Voyage AI calls)
@@ -386,4 +390,4 @@ The end-to-end reference is the three final runs listed in `regression.json` (`t
 
 Replaying a reference run passes. Runs recorded before Phase 7 (such as `haiku-run2`, the original prompt) fail with "not every case ran", because they predate the adversarial cases; `npm run eval:compare` still re-scores them. The coverage limit is loose with this reference, because one of its runs missed insurance on mix-04.
 
-No CI pipeline runs the check: both the free part (Supabase) and the paid part (Anthropic, Voyage AI) need secrets.
+CI does not run the check: its free part reads Supabase and its paid part calls Anthropic and Voyage AI, and both need secrets. CI (`.github/workflows/ci.yml`) runs the offline part of the harness (`npm run eval:offline`) along with the TypeScript typecheck, Biome, and `npm test`; run `npm run eval:check` by hand before changing prompts, tools, retrieval, or the catalogue.

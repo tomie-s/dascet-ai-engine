@@ -41,14 +41,27 @@ This project is a hands-on learning exercise covering:
 
 ```
 evals/                # Python evaluation harness, eval set, and results (see EVALUATION.md)
-experiments/          # Phase 1–3 learning scripts (not production code)
+.github/workflows/    # CI: offline checks only (no secrets, database, or paid calls)
+evals/                # Python evaluation harness, eval set, and results (see EVALUATION.md)
+experiments/          # Phase 1–3 learning scripts and the single-shot baseline (not production code)
 scripts/              # Smoke test, Phase 1–2 database checks, and embedding refresh
 src/
-├── lib/              # Agent loop, tools, prompts, retrieval, and the Supabase client
+├── config.ts         # The only place the server reads the environment (validated)
+├── lib/
+│   ├── agent.ts      # Bounded agent loop
+│   ├── search.ts     # Catalogue search (Voyage AI embedding + pgvector)
+│   ├── services.ts   # Builds the Claude, Voyage AI, and Supabase clients once from config
+│   └── ...           # Tools, prompts, validation, errors, time limits, rate limits
 ├── routes/           # Hono API route handlers
-└── server.ts         # API entry point
+└── server.ts         # API entry point: config, then services, then the app
 supabase/migrations/  # Standalone learning-database migrations
 ```
+
+`src/server.ts` is the one place the app is assembled. It validates the
+environment once (`loadConfig`), builds each provider client once
+(`createServices`), and passes them to the agent; the routes and agent take
+their dependencies as arguments. Importing any module creates no client and
+needs no credentials, so `npm test` runs with fakes and no `.env`.
 
 ## Getting Started
 
@@ -68,8 +81,9 @@ npm run experiment experiments/01-embed-one-tool.ts
 # Run the read-only Phase 1–2 regression suite
 npm run test:phase1-2
 
-# Run the zero-cost offline suite: prompt, config, API, agent loop, and
-# end-to-end HTTP integration tests (Claude and catalogue search are faked)
+# Run the zero-cost offline suite: prompt, config, API, agent loop, provider
+# wiring, and end-to-end HTTP integration tests (Claude and catalogue search
+# are faked; no .env needed)
 npm test
 
 # Run everything: the database checks plus the offline suite
@@ -317,6 +331,12 @@ npm run eval:setup            # once
 npm run eval:check            # free: retrieval and harness checks
 npm run eval:check -- --paid  # also one end-to-end run against `npm run dev` (paid, about US$0.035)
 ```
+
+CI (`.github/workflows/ci.yml`) runs on every push to `main` and every pull
+request, with no secrets: typecheck, Biome, `npm test`, and the offline part of
+the eval harness (`npm run eval:offline`). The regression check, the smoke
+test, and anything that reads Supabase or calls Claude or Voyage AI stay manual,
+so paid calls are always an explicit step.
 
 ## Build Status
 
