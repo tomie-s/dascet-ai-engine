@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { VoyageAIClient } from "voyageai";
+import { callProvider, ProviderError } from "./errors.js";
 import {
   buildRecommendationPrompt,
   type PromptTool,
@@ -7,6 +8,7 @@ import {
 } from "./prompt.js";
 import { parseModelResponse } from "./recommendation-response.js";
 import { supabase } from "./supabase.js";
+import { PROVIDER_POLICY } from "./timeouts.js";
 
 export type { Recommendation } from "./recommendation-response.js";
 
@@ -24,45 +26,52 @@ export class NoMatchesError extends Error {
  * Retrieves up to five catalogue products for a plain-language query, in
  * similarity order. When any match is available in Canada, only Canadian
  * products are returned. Returns an empty array when nothing matches.
+ * `signal` stops the Voyage AI and Supabase calls when the request is cancelled
+ * or out of time. Provider failures are thrown as ProviderError.
  */
-export async function searchTools(query: string): Promise<PromptTool[]> {
+export async function searchTools(query: string, signal?: AbortSignal): Promise<PromptTool[]> {
   const voyageApiKey = process.env.VOYAGE_API_KEY;
   if (!voyageApiKey) throw new Error("The Voyage AI API key is not configured");
 
   const voyage = new VoyageAIClient({ apiKey: voyageApiKey });
   const retrievalQuery = `Canadian financial product discovery request: ${query}`;
-  const embeddingResponse = await voyage.embed({
-    model: "voyage-3-lite",
-    input: [retrievalQuery],
-    inputType: "query",
-  });
+  const embeddingResponse = await callProvider("voyage", () =>
+    voyage.embed(
+      { model: "voyage-3-lite", input: [retrievalQuery], inputType: "query" },
+      {
+        abortSignal: signal,
+        timeoutInSeconds: PROVIDER_POLICY.voyage.timeoutMs / 1_000,
+        maxRetries: PROVIDER_POLICY.voyage.maxRetries,
+      }
+    )
+  );
   const embedding = embeddingResponse.data?.[0]?.embedding;
 
   if (!embedding) {
-    throw new Error("Voyage AI did not return an embedding");
+    throw new ProviderError("voyage", new Error("Voyage AI did not return an embedding"));
   }
 
-  const { data: matches, error: matchError } = await supabase.rpc("match_financial_tools", {
+  let rpc = supabase.rpc("match_financial_tools", {
     query_embedding: embedding,
     match_threshold: MATCH_THRESHOLD,
     match_count: MATCH_COUNT,
   });
-
-  if (matchError) throw new Error(`Vector search failed: ${matchError.message}`);
+  if (signal) rpc = rpc.abortSignal(signal);
+  const { data: matches, error: matchError } = await callProvider("supabase", async () => rpc);
+  if (matchError) throw new ProviderError("supabase", matchError);
 
   const matchedIds: string[] = (matches ?? []).map((row: { id: string }) => row.id);
   if (matchedIds.length === 0) return [];
 
-  const { data, error: selectError } = await supabase
+  let lookup = supabase
     .from("financial_tools")
     .select(
       "id, name, tagline, description, target_situations, key_features, experience_level, pricing_plain, canadian_available"
     )
     .in("id", matchedIds);
-
-  if (selectError) {
-    throw new Error(`Product lookup failed: ${selectError.message}`);
-  }
+  if (signal) lookup = lookup.abortSignal(signal);
+  const { data, error: selectError } = await callProvider("supabase", async () => lookup);
+  if (selectError) throw new ProviderError("supabase", selectError);
 
   const fetchedTools = (data ?? []) as PromptTool[];
   const tools = matchedIds

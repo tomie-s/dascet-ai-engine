@@ -224,6 +224,34 @@
       }
     },
     {
+      "name": "why is only whitespace",
+      "body": {
+        "type": "recommendation",
+        "tools": [
+          {
+            "id": "eq-bank",
+            "name": "EQ Bank",
+            "why": "   "
+          }
+        ],
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "explanation is only whitespace",
+      "body": {
+        "type": "recommendation",
+        "tools": [
+          {
+            "id": "eq-bank",
+            "name": "EQ Bank",
+            "why": "It offers a no-fee savings account."
+          }
+        ],
+        "explanation": " \n\t "
+      }
+    },
+    {
       "name": "question does not end with a question mark",
       "body": {
         "type": "clarification",

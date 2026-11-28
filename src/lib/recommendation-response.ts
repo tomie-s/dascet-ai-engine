@@ -6,16 +6,17 @@ export const recommendationSchema = z.object({
       z.object({
         id: z.string().min(1),
         name: z.string().min(1),
-        why: z.string().min(1),
+        why: z.string().trim().min(1),
       })
     )
     .min(1),
-  explanation: z.string().min(1),
+  explanation: z.string().trim().min(1),
 });
 
 type RecommendationCandidate = {
   id: string;
   name: string;
+  canadian_available?: boolean;
 };
 
 export type Recommendation = z.infer<typeof recommendationSchema>;
@@ -31,7 +32,11 @@ export function parseModelResponse(
   return validateRecommendation(recommendationSchema.parse(JSON.parse(cleaned)), candidates);
 }
 
-/** Rejects products outside the candidate list, renamed products, and duplicates. */
+/**
+ * Rejects products outside the candidate list, renamed products, and duplicates. When any
+ * candidate is available in Canada, products unavailable in Canada are rejected too: the
+ * Canada-only rule applies to every search's results together, not to each search alone.
+ */
 export function validateRecommendation(
   recommendation: Recommendation,
   candidates: RecommendationCandidate[]
@@ -48,6 +53,16 @@ export function validateRecommendation(
   const uniqueIds = new Set(recommendation.tools.map((tool) => tool.id));
   if (uniqueIds.size !== recommendation.tools.length) {
     throw new Error("The model returned the same product more than once");
+  }
+
+  const canadianAvailable = candidates.some((tool) => tool.canadian_available === true);
+  if (
+    canadianAvailable &&
+    recommendation.tools.some((tool) => candidatesById.get(tool.id)?.canadian_available !== true)
+  ) {
+    throw new Error(
+      "The model returned a product unavailable in Canada when the search results include Canadian products"
+    );
   }
 
   return recommendation;

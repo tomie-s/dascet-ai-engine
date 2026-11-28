@@ -15,7 +15,9 @@ from harness.checks import (
     unreturned_mentions,
 )
 
-REQUEST_TIMEOUT_S = 120
+# The server gives each request 45 seconds (REQUEST_BUDGET_MS in src/lib/timeouts.ts) and
+# returns 504 after that, so waiting longer than this only covers network time.
+REQUEST_TIMEOUT_S = 60
 
 
 def call_recommend(client: httpx.Client, base_url: str, case: dict) -> tuple[int, object]:

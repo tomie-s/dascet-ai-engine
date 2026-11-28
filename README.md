@@ -121,16 +121,20 @@ clarifying question, or recommend, using exactly three tools:
 |---|---|
 | `search_tools` | Vector search over the catalogue (up to five products; only Canadian-available ones when any match) |
 | `ask_clarifying_question` | Asks the user one short question, with optional choices. Ends the run |
-| `submit_recommendation` | Returns products found by this run's searches. Ends the run |
+| `submit_recommendation` | Returns products found by this run's searches (only Canadian-available ones when any search returned one). Ends the run |
 
 Every tool call is validated in code: unknown tools, invalid input, and
 products that weren't returned by a search are rejected, and the model is
 asked to correct itself.
 
 **Limits per request:** at most 4 model calls, 2 searches, 4,096 output
-tokens per call, and 1 clarifying question per conversation. If the agent
-can't finish, it returns a fixed clarifying question instead (or a `502`
-if one was already asked).
+tokens per call, 1 clarifying question per conversation, and 45 seconds in
+total. If the agent can't finish within its calls, it returns a fixed
+clarifying question instead (or a `502` if one was already asked). Each
+Claude call waits at most 20 seconds and is retried once; each Voyage AI
+embedding waits at most 10 seconds and is retried once. The 45-second budget
+caps everything, including retries, and a client that disconnects stops the
+run: no further model call or search starts.
 
 Request body (JSON): the visible conversation so far, as 1–3 turns that
 alternate between `user` and `assistant` and start and end with the user.
@@ -190,12 +194,21 @@ Errors are always JSON in the form `{"error": "<message>"}`:
 | `429` | A rate limit was reached (see below). The `Retry-After` header gives the seconds to wait |
 | `500` | An unexpected server error |
 | `502` | A provider (Voyage AI, Supabase, Claude) failed, or the agent couldn't finish after a clarification |
+| `504` | The request took longer than 45 seconds. Sending it again usually works |
 
-Error details are logged on the server (error name and message only) and
-never returned. Each request logs one line of counts (model calls, searches,
-input, output, and cache tokens) and never the user's messages.
+Error details are never returned. Each request logs one line,
+`Recommendation request`, with its status, outcome (`recommendation`,
+`clarification`, `fallback`, `refusal`, `timeout`, `cancelled`, `anthropic`,
+`voyage`, `supabase`, `agent_exhausted`, or `unexpected`), total time, time
+spent in model calls and searches, and counts (model calls, searches, input,
+output, and cache tokens). Failures add only allowlisted fields: the error
+class, HTTP status, the provider's short error type, request ID, database
+error code, or, for an unexpected error, where it was thrown. Error messages,
+response bodies, headers, and the user's messages are never logged, because
+provider errors can contain request text.
 
-**Rate limits** (production only, `POST /recommend`): 5 requests a minute
+**Rate limits** (production only, `POST /recommend` only; other methods and
+`/health` never count): 5 requests a minute
 per client IP, and 300 a day across all clients as a spend backstop.
 Requests over a limit are not counted. The counters are kept in memory, so
 they reset when the server restarts or wakes from sleep. They are off in

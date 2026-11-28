@@ -16,14 +16,14 @@ import {
 process.env.SUPABASE_URL ??= "http://127.0.0.1:54321";
 process.env.SUPABASE_SERVICE_ROLE_KEY ??= "test-service-role-key";
 
-const { AgentError, FALLBACK_CLARIFICATION, runAgent, TOOL_REMINDER } = await import(
+const { AgentError, FALLBACK_CLARIFICATION, newRunStats, runAgent, TOOL_REMINDER } = await import(
   "../src/lib/agent.js"
 );
 const { AGENT_MODEL, AGENT_TOOLS, AGENT_LIMITS } = await import("../src/lib/tools.js");
 const { AGENT_SYSTEM_PROMPT } = await import("../src/lib/prompt.js");
 type Turn = import("../src/lib/agent.js").Turn;
 
-// The agent logs one line of counts per run; keep test output quiet.
+// The agent itself never logs; the route logs one line per request.
 const logMock = mock.method(console, "log", () => {});
 
 // --- the happy paths ---
@@ -278,20 +278,19 @@ test("tool results reference their tool call and thinking blocks are passed back
   assert.equal(toolResultTurn.role, "user");
 });
 
-test("the run log contains counts only, never user content", async () => {
+test("the run's counts go into the stats object, and the agent logs nothing itself", async () => {
   logMock.mock.resetCalls();
-  const secretMessage = "my SIN is 123-456-789";
   const { deps } = harness([
     reply([toolUse("search_tools", { query: "investing" })]),
     reply([submit([STARTER])]),
   ]);
+  const stats = newRunStats();
 
-  await runAgent([userTurn(secretMessage)], deps);
+  await runAgent([userTurn("my SIN is 123-456-789")], deps, { stats });
 
-  assert.equal(logMock.mock.callCount(), 1);
-  const [label, details] = logMock.mock.calls[0].arguments;
-  assert.equal(label, "Agent run");
-  assert.deepEqual(details, {
+  assert.equal(logMock.mock.callCount(), 0);
+  const { modelMs, searchMs, ...counts } = stats;
+  assert.deepEqual(counts, {
     outcome: "recommendation",
     searches: 1,
     calls: 2,
@@ -300,7 +299,113 @@ test("the run log contains counts only, never user content", async () => {
     cacheReadTokens: 100,
     cacheWriteTokens: 0,
   });
-  assert.ok(!JSON.stringify(logMock.mock.calls).includes(secretMessage));
+  assert.ok(modelMs >= 0 && searchMs >= 0);
+});
+
+test("reaching the call limit after a clarification records agent_exhausted", async () => {
+  const { deps } = harness(
+    Array.from({ length: AGENT_LIMITS.maxModelCalls }, () =>
+      reply([{ type: "text", text: "No tool." }], "end_turn")
+    )
+  );
+  const stats = newRunStats();
+  const turns: Turn[] = [
+    userTurn("help"),
+    { role: "assistant", content: "What?" },
+    userTurn("dunno"),
+  ];
+
+  await assert.rejects(runAgent(turns, deps, { stats }), AgentError);
+  assert.equal(stats.outcome, "agent_exhausted");
+});
+
+// --- cancellation and deadlines ---
+
+test("an already aborted signal stops the run before any model call", async () => {
+  const { deps, requests } = harness([reply([submit([STARTER])])]);
+  const controller = new AbortController();
+  controller.abort(new Error("cancelled"));
+
+  await assert.rejects(runAgent([userTurn("investing")], deps, { signal: controller.signal }));
+  assert.equal(requests.length, 0);
+});
+
+test("no new step starts after the signal aborts mid-run", async () => {
+  const controller = new AbortController();
+  const { deps, requests, queries } = harness([
+    reply([toolUse("search_tools", { query: "investing" })]),
+    reply([submit([STARTER])]),
+  ]);
+  const createMessage = deps.createMessage;
+  deps.createMessage = async (params, signal) => {
+    const response = await createMessage(params, signal);
+    controller.abort(new Error("client went away")); // during the first model call
+    return response;
+  };
+
+  await assert.rejects(runAgent([userTurn("investing")], deps, { signal: controller.signal }));
+  assert.equal(requests.length, 1);
+  assert.deepEqual(queries, []); // the search the model asked for never started
+});
+
+test("the signal is passed to every model call and search", async () => {
+  const controller = new AbortController();
+  const seen: (AbortSignal | undefined)[] = [];
+  const { deps } = harness([
+    reply([toolUse("search_tools", { query: "investing" })]),
+    reply([submit([STARTER])]),
+  ]);
+  const { createMessage, searchTools } = deps;
+  deps.createMessage = (params, signal) => {
+    seen.push(signal);
+    return createMessage(params);
+  };
+  deps.searchTools = (query, signal) => {
+    seen.push(signal);
+    return searchTools(query);
+  };
+
+  await runAgent([userTurn("investing")], deps, { signal: controller.signal });
+  assert.deepEqual(seen, [controller.signal, controller.signal, controller.signal]);
+});
+
+// --- Canada-only rule across searches ---
+
+const ABROAD = { ...product("us-broker", "US Broker"), canadian_available: false };
+
+for (const order of ["non-Canadian first", "Canadian first"] as const) {
+  test(`a non-Canadian product cannot be submitted beside Canadian results (${order})`, async () => {
+    const results = order === "non-Canadian first" ? [[ABROAD], [STARTER]] : [[STARTER], [ABROAD]];
+    const { deps, requests } = harness(
+      [
+        reply([toolUse("search_tools", { query: "first" })]),
+        reply([toolUse("search_tools", { query: "second" })]),
+        reply([submit([STARTER, ABROAD])]),
+        reply([submit([STARTER])]),
+      ],
+      results
+    );
+
+    const result = await runAgent([userTurn("investing")], deps);
+
+    const rejection = lastToolResult(requests[3]);
+    assert.equal(rejection.is_error, true);
+    assert.match(String(rejection.content), /unavailable in Canada/);
+    assert.deepEqual(result.type === "recommendation" && result.tools.map((t) => t.id), [
+      STARTER.id,
+    ]);
+  });
+}
+
+test("only non-Canadian results may still be submitted (the fallback)", async () => {
+  const { deps } = harness(
+    [reply([toolUse("search_tools", { query: "abroad" })]), reply([submit([ABROAD])])],
+    [[ABROAD]]
+  );
+
+  const result = await runAgent([userTurn("investing")], deps);
+
+  assert.equal(result.type, "recommendation");
 });
 
 // --- evaluation usage ---
