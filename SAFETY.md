@@ -99,4 +99,4 @@ Reviewed 2026-11-28 with `npm audit`, judged against the features the engine use
 | `zod` | 3.25.76 → 4.6.7 | Memory exhaustion on oversized constrained collections ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)): low exposure (16 KB body limit, token-bounded tool input), fixed only in the new major version. Accepted and rejected inputs are unchanged (`tests/fixtures/responses.json`), and the error text the model reads is pinned (`tests/tool-errors.test.ts`) |
 | `esbuild` (dev only, via `tsx`) | 0.28.0 → 0.28.2 | Arbitrary file read from esbuild's development server on Windows ([GHSA-g7r4-m6w7-qqqr](https://github.com/advisories/GHSA-g7r4-m6w7-qqqr)): never run; updated within `tsx`'s range |
 
-Minimum versions in `package.json` are raised so a fresh install cannot resolve an affected version. After the updates, `npm audit` reports 0 vulnerabilities.
+Minimum versions in `package.json` are raised so a fresh install cannot resolve an affected version. After the updates, `npm audit` reports 0 vulnerabilities, rechecked from a clean install at the final verification on 2026-11-28.

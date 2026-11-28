@@ -1,11 +1,11 @@
 # Examples
 
-Requests you can send to `POST /recommend`, with real responses. Run them against a local
-server (`npm run dev`, then use `http://localhost:3000`) or a deployed one. Set the base
-URL once:
+Requests you can send to `POST /recommend`, with real responses. Run them against the live
+demo's API or a local server (`npm run dev`). Set the base URL once:
 
 ```bash
-BASE=http://localhost:3000   # or https://<your-domain>
+BASE=https://dascet-ai-engine-production.up.railway.app   # the live demo's API
+# or BASE=http://localhost:3000 for a local server
 ```
 
 The client needs no credentials: the API has no key. A local server needs the four
