@@ -15,6 +15,7 @@ from harness.settings import DEFAULT_BASE_URL, REPO_ROOT
 load_dotenv(REPO_ROOT / ".env")
 
 CHECK_RESULT = pytest.StashKey[dict]()
+REFERENCE_UPDATE = pytest.StashKey[str]()
 
 
 def pytest_addoption(parser):
@@ -42,7 +43,8 @@ def pytest_addoption(parser):
     )
     group.addoption(
         "--update-reference", action="store_true",
-        help="Rewrite the retrieval snapshot in evals/regression.json from this run.",
+        help="Rewrite the retrieval snapshot in evals/regression.json from this run "
+        "(only if the run passes and every retrieval case ran).",
     )
 
 
@@ -127,8 +129,14 @@ def _run_check(config) -> dict:
 
 def pytest_sessionfinish(session, exitstatus):
     config = session.config
-    if config.getoption("--update-reference") and report.RESULTS["retrieval"]:
-        regression.save_retrieval_snapshot(regression.load_config(), report.RESULTS["retrieval"])
+    if config.getoption("--update-reference"):
+        expected = [c["id"] for c in load_cases() if c["retrieval"] != "skip"]
+        blocker = regression.reference_update_blocker(exitstatus, expected, report.RESULTS["retrieval"])
+        if blocker is None:
+            regression.save_retrieval_snapshot(regression.load_config(), report.RESULTS["retrieval"])
+            config.stash[REFERENCE_UPDATE] = "retrieval snapshot updated in evals/regression.json"
+        else:
+            config.stash[REFERENCE_UPDATE] = f"retrieval snapshot NOT updated: {blocker}"
     if config.getoption("--check") and exitstatus == pytest.ExitCode.OK:
         result = _run_check(config)
         config.stash[CHECK_RESULT] = result
@@ -139,7 +147,7 @@ def pytest_sessionfinish(session, exitstatus):
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
     report.finish(terminalreporter, config, load_cases())
     if config.getoption("--update-reference"):
-        terminalreporter.write_line("retrieval snapshot written to evals/regression.json")
+        terminalreporter.write_line(config.stash.get(REFERENCE_UPDATE, "retrieval snapshot NOT updated"))
     if not config.getoption("--check"):
         return
     result = config.stash.get(CHECK_RESULT, None)

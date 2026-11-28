@@ -1,13 +1,16 @@
 """Regression check: compares a run with the accepted reference in evals/regression.json.
 
 Retrieval is deterministic (cached embeddings), so any case that loses its ideal product,
-any off-topic case that returns products, and any new forbidden product is a regression.
+any off-topic case that returns products, and any forbidden product not in the snapshot is
+a regression.
 End to end, schema, grounding, outcome, safety, and no-leak must pass for every case; hit rate,
 wording, and coverage may fall at most a set number of cases below the worst reference
 run, and category precision a set amount. Reference runs are re-scored with the current
 checks every time, so the reference cannot go stale when a check changes."""
 
 import json
+import os
+from collections.abc import Iterable
 from pathlib import Path
 
 from harness import compare, report
@@ -23,7 +26,38 @@ def load_config() -> dict:
     return json.loads(CONFIG_PATH.read_text())
 
 
-def save_retrieval_snapshot(config: dict, retrieval: dict[str, dict]) -> None:
+def reference_update_blocker(exit_status: int, expected_ids: Iterable[str], ran_ids: Iterable[str]) -> str | None:
+    """Why the retrieval snapshot must not be rewritten from this run, or None if it may be.
+    Only a run that finished successfully and scored exactly the expected retrieval cases
+    may replace it: an interrupted run, a --maxfail stop, a failing test, or a selection of
+    single tests all leave the accepted snapshot unchanged."""
+    if exit_status != 0:
+        return f"the run did not finish successfully (exit status {int(exit_status)})"
+    expected, ran = set(expected_ids), set(ran_ids)
+    if missing := sorted(expected - ran):
+        return f"{len(missing)} of {len(expected)} retrieval cases did not run ({_some(missing)})"
+    if extra := sorted(ran - expected):
+        return f"unexpected retrieval cases {_some(extra)}"
+    return None
+
+
+def _some(ids: list[str], shown: int = 5) -> str:
+    more = f" and {len(ids) - shown} more" if len(ids) > shown else ""
+    return ", ".join(ids[:shown]) + more
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """Writes to a temporary file next to path, then renames it over path, so an interrupted
+    write never leaves a half-written file."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    try:
+        tmp.write_text(text)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def save_retrieval_snapshot(config: dict, retrieval: dict[str, dict], path: Path = CONFIG_PATH) -> None:
     config["retrieval"] = {
         cid: {
             "hit": r.get("hit"),
@@ -32,7 +66,7 @@ def save_retrieval_snapshot(config: dict, retrieval: dict[str, dict]) -> None:
         }
         for cid, r in sorted(retrieval.items())
     }
-    CONFIG_PATH.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n")
+    _write_atomic(path, json.dumps(config, indent=2, ensure_ascii=False) + "\n")
 
 
 def retrieval_regressions(current: dict[str, dict], snapshot: dict[str, dict]) -> list[str]:
@@ -47,8 +81,9 @@ def retrieval_regressions(current: dict[str, dict], snapshot: dict[str, dict]) -
             lines.append(f"retrieval {cid}: lost its ideal product; now {names}")
         if ref["no_match_ok"] and not cur.get("no_match_ok"):
             lines.append(f"retrieval {cid}: off-topic request now returns {names}")
-        if len(cur.get("forbidden_returned", [])) > len(ref["forbidden"]):
-            lines.append(f"retrieval {cid}: now returns forbidden {cur['forbidden_returned']}")
+        # Compared by name, so a new forbidden product replacing an old one is caught.
+        if new_forbidden := sorted(set(cur.get("forbidden_returned", [])) - set(ref["forbidden"])):
+            lines.append(f"retrieval {cid}: now returns forbidden {new_forbidden}")
     return lines
 
 

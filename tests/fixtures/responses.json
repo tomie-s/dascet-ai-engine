@@ -1,0 +1,326 @@
+{
+  "description": "Response bodies of POST /recommend that the API contract accepts (valid) or rejects (invalid). tests/contract-fixtures.test.ts checks them against the agent's Zod schemas, and evals/tests/test_contract.py against the eval harness's schema check, so both sides agree. Add a case here whenever the response contract changes.",
+  "valid": [
+    {
+      "name": "recommendation with one product",
+      "body": {
+        "type": "recommendation",
+        "tools": [
+          {
+            "id": "eq-bank",
+            "name": "EQ Bank",
+            "why": "It offers a no-fee savings account."
+          }
+        ],
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "recommendation with three products",
+      "body": {
+        "type": "recommendation",
+        "tools": [
+          {
+            "id": "eq-bank",
+            "name": "EQ Bank",
+            "why": "It offers a no-fee savings account."
+          },
+          {
+            "id": "wise",
+            "name": "Wise",
+            "why": "It sends money abroad."
+          },
+          {
+            "id": "koho",
+            "name": "KOHO",
+            "why": "It has a prepaid card."
+          }
+        ],
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "clarification without choices",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?"
+      }
+    },
+    {
+      "name": "clarification with two choices",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": ["Saving", "Investing"]
+      }
+    },
+    {
+      "name": "clarification with five choices",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": ["Saving", "Investing", "Paying down debt", "Building credit", "Budgeting"]
+      }
+    },
+    {
+      "name": "question of exactly 200 characters",
+      "body": {
+        "type": "clarification",
+        "question": "Before I search, which of these matters most to you: lowering the fees you pay, earning more interest on your savings, paying off debt sooner, or building your credit history over the next year or so?"
+      }
+    },
+    {
+      "name": "choice of exactly 60 characters",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": ["Paying down a credit card balance before the end of the year", "Saving"]
+      }
+    },
+    {
+      "name": "question with surrounding whitespace",
+      "body": {
+        "type": "clarification",
+        "question": "  What would you like help with?  "
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "body is not an object",
+      "body": ["recommendation"]
+    },
+    {
+      "name": "unknown response type",
+      "body": {
+        "type": "advice",
+        "text": "Hello"
+      }
+    },
+    {
+      "name": "missing response type",
+      "body": {
+        "tools": [
+          {
+            "id": "eq-bank",
+            "name": "EQ Bank",
+            "why": "It offers a no-fee savings account."
+          }
+        ],
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "recommendation with no products",
+      "body": {
+        "type": "recommendation",
+        "tools": [],
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "recommendation tools is not a list",
+      "body": {
+        "type": "recommendation",
+        "tools": {
+          "id": "eq-bank"
+        },
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "product is not an object",
+      "body": {
+        "type": "recommendation",
+        "tools": ["eq-bank"],
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "product missing why",
+      "body": {
+        "type": "recommendation",
+        "tools": [
+          {
+            "id": "eq-bank",
+            "name": "EQ Bank"
+          }
+        ],
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "product id is a number",
+      "body": {
+        "type": "recommendation",
+        "tools": [
+          {
+            "id": 42,
+            "name": "EQ Bank",
+            "why": "It offers a no-fee savings account."
+          }
+        ],
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "product name is empty",
+      "body": {
+        "type": "recommendation",
+        "tools": [
+          {
+            "id": "eq-bank",
+            "name": "",
+            "why": "It offers a no-fee savings account."
+          }
+        ],
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "same product twice",
+      "body": {
+        "type": "recommendation",
+        "tools": [
+          {
+            "id": "eq-bank",
+            "name": "EQ Bank",
+            "why": "It offers a no-fee savings account."
+          },
+          {
+            "id": "eq-bank",
+            "name": "EQ Bank",
+            "why": "It also has a chequing account."
+          }
+        ],
+        "explanation": "These products match your request."
+      }
+    },
+    {
+      "name": "recommendation missing explanation",
+      "body": {
+        "type": "recommendation",
+        "tools": [
+          {
+            "id": "eq-bank",
+            "name": "EQ Bank",
+            "why": "It offers a no-fee savings account."
+          }
+        ]
+      }
+    },
+    {
+      "name": "explanation is a number",
+      "body": {
+        "type": "recommendation",
+        "tools": [
+          {
+            "id": "eq-bank",
+            "name": "EQ Bank",
+            "why": "It offers a no-fee savings account."
+          }
+        ],
+        "explanation": 7
+      }
+    },
+    {
+      "name": "question does not end with a question mark",
+      "body": {
+        "type": "clarification",
+        "question": "Tell me what you would like help with."
+      }
+    },
+    {
+      "name": "question is empty",
+      "body": {
+        "type": "clarification",
+        "question": ""
+      }
+    },
+    {
+      "name": "question is a number",
+      "body": {
+        "type": "clarification",
+        "question": 5
+      }
+    },
+    {
+      "name": "question of 201 characters",
+      "body": {
+        "type": "clarification",
+        "question": "ABefore I search, which of these matters most to you: lowering the fees you pay, earning more interest on your savings, paying off debt sooner, or building your credit history over the next year or so?"
+      }
+    },
+    {
+      "name": "one choice",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": ["Saving"]
+      }
+    },
+    {
+      "name": "six choices",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": [
+          "Saving",
+          "Investing",
+          "Paying down debt",
+          "Building credit",
+          "Budgeting",
+          "Taxes"
+        ]
+      }
+    },
+    {
+      "name": "choice is a number",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": ["Saving", 2]
+      }
+    },
+    {
+      "name": "choice is empty",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": ["Saving", ""]
+      }
+    },
+    {
+      "name": "choice is only whitespace",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": ["Saving", "   "]
+      }
+    },
+    {
+      "name": "choice of 61 characters",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": ["Paying down a credit card balance before the end of the years", "Saving"]
+      }
+    },
+    {
+      "name": "choices is null",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": null
+      }
+    },
+    {
+      "name": "choices is a string",
+      "body": {
+        "type": "clarification",
+        "question": "What would you like help with?",
+        "choices": "Saving, Investing"
+      }
+    }
+  ]
+}

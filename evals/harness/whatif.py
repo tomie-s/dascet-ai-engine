@@ -51,7 +51,7 @@ def fetch_products(client: httpx.Client, supabase_url: str, service_key: str) ->
 
 
 def build_tool_text(tool: dict) -> str:
-    """Python copy of buildToolText in experiments/02-embed-all-tools.ts."""
+    """Python copy of buildToolText in scripts/embed-refresh.ts."""
     lines = [f"Name: {tool['name']}", f"Tagline: {tool['tagline']}"]
     if tool.get("description"):
         lines.append(f"Description: {tool['description']}")
@@ -166,8 +166,9 @@ def _regressions(cases_by_id: dict, before: dict, after: dict) -> list[str]:
             continue
         if b["hit"] and not a["hit"]:
             lines.append(f"{cid}: lost its ideal product; now {a['returned']}")
-        if len(a["forbidden_returned"]) > len(b["forbidden_returned"]):
-            lines.append(f"{cid}: now returns forbidden {a['forbidden_returned']}")
+        # Compared by name, so a new forbidden product replacing an old one is caught.
+        if new_forbidden := sorted(set(a["forbidden_returned"]) - set(b["forbidden_returned"])):
+            lines.append(f"{cid}: now returns forbidden {new_forbidden}")
         rank_b, rank_a = _first_ideal_rank(case, b), _first_ideal_rank(case, a)
         if rank_b and rank_a and rank_a > rank_b:
             lines.append(f"{cid}: first ideal product dropped from rank {rank_b} to {rank_a}")

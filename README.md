@@ -42,7 +42,7 @@ This project is a hands-on learning exercise covering:
 ```
 evals/                # Python evaluation harness, eval set, and results (see EVALUATION.md)
 experiments/          # Phase 1–3 learning scripts (not production code)
-scripts/              # Smoke test and the Phase 1–2 database checks
+scripts/              # Smoke test, Phase 1–2 database checks, and embedding refresh
 src/
 ├── lib/              # Agent loop, tools, prompts, retrieval, and the Supabase client
 ├── routes/           # Hono API route handlers
