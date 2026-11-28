@@ -10,18 +10,60 @@ const app = createApp({
   recommend: createRecommendRoute(async () => assert.fail("the agent should not run")),
 });
 
-test("root describes the API", async () => {
+test("GET / serves the demo page with a strict Content-Security-Policy", async () => {
   const response = await app.request("/");
 
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), {
-    name: "Dascet AI Engine",
-    status: "running",
-    endpoints: {
-      health: "GET /health",
-      recommend: "POST /recommend",
-    },
+  assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+  const policy = response.headers.get("content-security-policy") ?? "";
+  for (const directive of [
+    "default-src 'self'",
+    "script-src 'self'",
+    "connect-src 'self'",
+    "frame-ancestors 'none'",
+  ]) {
+    assert.ok(policy.includes(directive), directive);
+  }
+  assert.ok(!policy.includes("unsafe-inline"));
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("x-frame-options"), "DENY");
+  const html = await response.text();
+  assert.match(html, /src="\/app\.js"/);
+  assert.match(html, /not financial advice/i);
+  assert.doesNotMatch(html, /<script>/); // no inline scripts
+});
+
+for (const [path, type] of [
+  ["/app.js", /javascript/],
+  ["/demo.js", /javascript/],
+  ["/styles.css", /text\/css/],
+] as const) {
+  test(`the page asset ${path} is served`, async () => {
+    const response = await app.request(path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-cache");
+    assert.match(response.headers.get("content-type") ?? "", type);
   });
+}
+
+for (const path of [
+  "/../package.json",
+  "/%2e%2e/package.json",
+  "/..%2fpackage.json",
+  "/%2e%2e%2f.env",
+  "/..%5cpackage.json",
+]) {
+  test(`a path outside the page folder is not served: ${path}`, async () => {
+    const response = await app.request(path);
+    assert.equal(response.status, 404);
+    assert.doesNotMatch(await response.text(), /dascet-ai-engine|SUPABASE/);
+  });
+}
+
+test("API responses carry the same security headers", async () => {
+  const response = await app.request("/health");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.ok(response.headers.get("content-security-policy"));
 });
 
 test("health endpoint reports success", async () => {

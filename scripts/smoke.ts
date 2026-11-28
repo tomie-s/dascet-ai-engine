@@ -51,6 +51,23 @@ const checks: Check[] = [
     },
   },
   {
+    name: "GET / demo page",
+    paid: false,
+    run: async (baseUrl) => {
+      const response = await fetch(new URL("/", baseUrl), {
+        signal: AbortSignal.timeout(FREE_TIMEOUT_MS),
+      });
+      expectStatus(response.status, 200);
+      const type = response.headers.get("content-type") ?? "";
+      if (!type.startsWith("text/html")) throw new Error(`content type is ${type || "missing"}`);
+      if (!response.headers.get("content-security-policy"))
+        throw new Error("no Content-Security-Policy");
+      if (!(await response.text()).includes('src="/app.js"'))
+        throw new Error("page script missing");
+      return "200 HTML with CSP";
+    },
+  },
+  {
     name: "GET unknown route",
     paid: false,
     run: async (baseUrl) => {

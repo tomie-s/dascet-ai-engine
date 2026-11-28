@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en-CA">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Financial product finder</title>
+    <meta
+      name="description"
+      content="A learning project: an AI agent that searches a Canadian financial product catalogue and explains what it finds."
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>AI agent demo</h1>
+      <p class="subtitle">Learning project</p>
+      <p class="intro">
+        Describe your money situation in plain words. An AI agent searches a catalogue of
+        Canadian financial products, asks a follow-up question if it needs one, and explains
+        which products may be relevant.
+      </p>
+      <p class="notice">
+        <strong>Not financial advice.</strong> It never tells you what to do with your money,
+        and product details may be out of date. Don't share account numbers, your SIN, or
+        other personal details.
+      </p>
+    </header>
+
+    <main>
+      <ol id="thread" class="thread" aria-live="polite"></ol>
+
+      <form id="ask" class="ask">
+        <label for="message">Your question</label>
+        <textarea id="message" name="message" rows="3" required
+          placeholder="For example: I want to start saving for a house"></textarea>
+        <div class="ask-row">
+          <span id="counter" class="counter" aria-live="off"></span>
+          <button id="restart" type="button" class="secondary" hidden>Start over</button>
+          <button id="send" type="submit">Ask</button>
+        </div>
+      </form>
+
+      <div class="examples-block">
+        <p class="examples-label">Or try one:</p>
+        <div id="examples" class="choices"></div>
+      </div>
+    </main>
+
+    <footer>
+      <p>
+        Answers come from a bounded agent built on Claude, using retrieval over the product
+        catalogue. Limited to a few questions a minute.
+        <a href="https://github.com/tomie-s/dascet-ai-engine">Source on GitHub</a>
+      </p>
+    </footer>
+  </body>
+</html>
