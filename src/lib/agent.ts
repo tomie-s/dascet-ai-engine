@@ -37,7 +37,7 @@ export const turnsSchema = z
       const expected = index % 2 === 0 ? "user" : "assistant";
       if (turn.role !== expected) {
         context.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: [index, "role"],
           message: `Turn ${index + 1} must be from the ${expected}`,
         });
@@ -45,7 +45,7 @@ export const turnsSchema = z
     });
     if (turns.at(-1)?.role !== "user") {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "The last turn must be from the user",
       });
     }

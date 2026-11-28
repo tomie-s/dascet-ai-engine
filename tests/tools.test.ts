@@ -117,7 +117,7 @@ for (const name of ["delete_records", "toString", "constructor", "__proto__", ""
 
 // --- tool definitions stay in sync with the Zod schemas ---
 
-const schemasByName: Record<string, z.AnyZodObject> = {
+const schemasByName: Record<string, z.ZodObject> = {
   search_tools: searchToolsInputSchema,
   ask_clarifying_question: askClarifyingQuestionInputSchema,
   submit_recommendation: submitRecommendationInputSchema,
@@ -132,8 +132,9 @@ test("tool definitions are the three known tools in a fixed order", () => {
 
 for (const tool of AGENT_TOOLS) {
   test(`${tool.name} definition matches its Zod schema fields`, () => {
-    const shape = schemasByName[tool.name].shape as Record<string, z.ZodTypeAny>;
-    const required = Object.keys(shape).filter((key) => !shape[key].isOptional());
+    const shape = schemasByName[tool.name].shape as Record<string, z.ZodType>;
+    // A field is required when its schema rejects a missing value.
+    const required = Object.keys(shape).filter((key) => !shape[key].safeParse(undefined).success);
 
     assert.deepEqual(
       Object.keys(tool.input_schema.properties ?? {}).sort(),

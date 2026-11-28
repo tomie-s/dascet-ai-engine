@@ -67,13 +67,69 @@ export function parseToolCall(name: string, input: unknown): ToolCall {
   const parsed = toolInputSchemas[toolName].safeParse(input);
 
   if (!parsed.success) {
+    // A field with the wrong type gets one issue: Zod 4 also runs that field's length
+    // checks on the wrong value, which would only confuse the model.
+    const wrongType = new Set(
+      parsed.error.issues.filter((i) => i.code === "invalid_type").map((i) => i.path.join("."))
+    );
     const issues = parsed.error.issues
-      .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+      .filter((issue) => issue.code === "invalid_type" || !wrongType.has(issue.path.join(".")))
+      .map((issue) => `${issue.path.join(".") || "input"}: ${issueText(issue, input)}`)
       .join("; ");
     throw new ToolCallError(`Invalid input for ${toolName}: ${issues}`);
   }
 
   return { name: toolName, input: parsed.data } as ToolCall;
+}
+
+/** The JSON type name of a value, as the messages below use it. */
+function typeName(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
+function valueAt(input: unknown, path: PropertyKey[]): unknown {
+  return path.reduce<unknown>(
+    (value, key) =>
+      typeof value === "object" && value !== null
+        ? (value as Record<PropertyKey, unknown>)[key]
+        : undefined,
+    input
+  );
+}
+
+/**
+ * The text the model reads for one invalid field. It is built here from the issue's code
+ * and limits rather than taken from Zod, whose default wording changes between major
+ * versions; tests/tool-errors.test.ts pins every message. Handles both the Zod 3 and
+ * Zod 4 issue shapes.
+ */
+type Issue = { code: string; path: PropertyKey[]; message: string };
+
+function issueText(issue: Issue, input: unknown): string {
+  const i = issue as Issue & Record<string, unknown>;
+  const kind = i.origin ?? i.type;
+  const unit = kind === "array" ? "element(s)" : "character(s)";
+  const noun = kind === "array" ? "Array" : "String";
+
+  switch (i.code) {
+    case "invalid_type": {
+      const received = valueAt(input, i.path);
+      return received === undefined
+        ? "Required"
+        : `Expected ${String(i.expected)}, received ${typeName(received)}`;
+    }
+    case "too_small":
+      return `${noun} must contain at least ${String(i.minimum)} ${unit}`;
+    case "too_big":
+      return `${noun} must contain at most ${String(i.maximum)} ${unit}`;
+    case "invalid_format": // Zod 4
+      if (i.format === "ends_with") return `Invalid input: must end with "${String(i.suffix)}"`;
+      return i.message;
+    default:
+      return i.message;
+  }
 }
 
 /** Sent to the API in this fixed order so the request prefix stays cacheable. */
