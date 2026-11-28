@@ -1,6 +1,15 @@
 """The regression check's rules, tested on made-up results. Free and offline."""
 
-from harness.regression import e2e_regressions, retrieval_regressions
+import json
+
+import pytest
+
+from harness.regression import (
+    e2e_regressions,
+    reference_update_blocker,
+    retrieval_regressions,
+    save_retrieval_snapshot,
+)
 
 TOLERANCE = {"cases_below_worst_reference": 1, "category_precision_below_worst_reference": 0.02}
 
@@ -87,3 +96,60 @@ def test_retrieval_regressions():
         "b": {"no_match_ok": True, "returned": []},
     }
     assert retrieval_regressions(unchanged, snapshot) == []
+
+
+def test_a_forbidden_product_replacing_another_is_a_regression():
+    """The count stays at one, but the forbidden product is a new one."""
+    snapshot = {"a": {"hit": True, "no_match_ok": None, "forbidden": ["Old"]}}
+    current = {"a": {"hit": True, "returned": [{"name": "New"}], "forbidden_returned": ["New"]}}
+    assert retrieval_regressions(current, snapshot) == ["retrieval a: now returns forbidden ['New']"]
+    same = {"a": {"hit": True, "returned": [{"name": "Old"}], "forbidden_returned": ["Old"]}}
+    assert retrieval_regressions(same, snapshot) == []
+
+
+# --- when --update-reference may rewrite the retrieval snapshot ---
+
+EXPECTED = ["a", "b", "c"]
+
+
+def test_a_complete_passing_run_may_update_the_reference():
+    assert reference_update_blocker(pytest.ExitCode.OK, EXPECTED, {"a": {}, "b": {}, "c": {}}) is None
+
+
+@pytest.mark.parametrize(
+    "status",
+    [pytest.ExitCode.TESTS_FAILED, pytest.ExitCode.INTERRUPTED, pytest.ExitCode.INTERNAL_ERROR],
+    ids=["failed or --maxfail", "interrupted", "internal error"],
+)
+def test_a_run_that_did_not_pass_may_not_update_the_reference(status):
+    blocker = reference_update_blocker(status, EXPECTED, EXPECTED)
+    assert blocker is not None and "did not finish successfully" in blocker
+
+
+def test_a_partial_run_may_not_update_the_reference():
+    """For example a single test selected by node ID: the run passes but skips cases."""
+    assert reference_update_blocker(pytest.ExitCode.OK, EXPECTED, ["a"]) == "2 of 3 retrieval cases did not run (b, c)"
+
+
+def test_a_long_list_of_missing_cases_is_shortened():
+    expected = [f"c{i:02}" for i in range(30)]
+    blocker = reference_update_blocker(pytest.ExitCode.OK, expected, ["c00"])
+    assert blocker == "29 of 30 retrieval cases did not run (c01, c02, c03, c04, c05 and 24 more)"
+
+
+def test_unexpected_case_ids_may_not_update_the_reference():
+    blocker = reference_update_blocker(pytest.ExitCode.OK, EXPECTED, [*EXPECTED, "z"])
+    assert blocker == "unexpected retrieval cases z"
+
+
+def test_the_snapshot_is_written_whole_and_keeps_the_other_settings(tmp_path):
+    path = tmp_path / "regression.json"
+    config = {"reference_runs": ["run1.json"], "tolerance": {"cases_below_worst_reference": 1}}
+    path.write_text(json.dumps(config))
+    retrieval = {"b": {"hit": True, "forbidden_returned": ["Bad"]}, "a": {"hit": False}}
+    save_retrieval_snapshot(config, retrieval, path)
+    written = json.loads(path.read_text())
+    assert written["reference_runs"] == ["run1.json"]
+    assert list(written["retrieval"]) == ["a", "b"]
+    assert written["retrieval"]["b"] == {"hit": True, "no_match_ok": None, "forbidden": ["Bad"]}
+    assert [p.name for p in tmp_path.iterdir()] == ["regression.json"]  # no temporary file left

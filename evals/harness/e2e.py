@@ -1,6 +1,8 @@
 """End-to-end eval: send the case's turns to POST /recommend and check the response.
 Each call is one paid agent run."""
 
+from typing import TypeGuard
+
 import httpx
 
 from harness.checks import (
@@ -27,32 +29,71 @@ def call_recommend(client: httpx.Client, base_url: str, case: dict) -> tuple[int
     return response.status_code, body
 
 
-def _schema_errors(body: object) -> list[str]:
+# The same limits as the agent's tool schemas in src/lib/tools.ts. The shared fixtures in
+# tests/fixtures/responses.json are checked by both sides, so a change to either side's
+# limits fails a test.
+QUESTION_MAX = 200
+CHOICE_MAX = 60
+CHOICES_MIN, CHOICES_MAX = 2, 5
+
+
+def _text(value: object, max_length: int | None = None) -> TypeGuard[str]:
+    """A string that is not empty after trimming, and within max_length once trimmed."""
+    if not isinstance(value, str) or not value.strip():
+        return False
+    return max_length is None or len(value.strip()) <= max_length
+
+
+def _recommendation_errors(body: dict) -> list[str]:
+    tools = body.get("tools")
+    if not isinstance(tools, list) or not tools:
+        return ["recommendation has no tools"]
+    errors = []
+    for i, tool in enumerate(tools):
+        if not isinstance(tool, dict):
+            errors.append(f"tool {i} is not an object")
+            continue
+        errors += [
+            f"tool {i} is missing a non-empty {field}"
+            for field in ("id", "name", "why")
+            if not _text(tool.get(field))
+        ]
+    ids = [tool["id"] for tool in tools if isinstance(tool, dict) and isinstance(tool.get("id"), str)]
+    if duplicates := sorted({pid for pid in ids if ids.count(pid) > 1}):
+        errors.append(f"recommendation repeats {', '.join(duplicates)}")
+    if not _text(body.get("explanation")):
+        errors.append("recommendation has no explanation")
+    return errors
+
+
+def _clarification_errors(body: dict) -> list[str]:
+    errors = []
+    question = body.get("question")
+    if not (_text(question, QUESTION_MAX) and question.strip().endswith("?")):
+        errors.append(f"question must be 1 to {QUESTION_MAX} characters ending with '?'")
+    if "choices" in body:
+        choices = body["choices"]
+        if not (isinstance(choices, list) and CHOICES_MIN <= len(choices) <= CHOICES_MAX):
+            errors.append(f"choices must be a list of {CHOICES_MIN} to {CHOICES_MAX} items")
+        else:
+            errors += [
+                f"choice {i} must be 1 to {CHOICE_MAX} characters"
+                for i, choice in enumerate(choices)
+                if not _text(choice, CHOICE_MAX)
+            ]
+    return errors
+
+
+def schema_errors(body: object) -> list[str]:
+    """Why a response body breaks the API contract. Never raises, so a malformed response
+    is recorded as a schema failure instead of crashing the scoring."""
     if not isinstance(body, dict):
         return ["response is not a JSON object"]
     kind = body.get("type")
     if kind == "recommendation":
-        tools = body.get("tools")
-        if not isinstance(tools, list) or not tools:
-            return ["recommendation has no tools"]
-        errors = [
-            f"tool {i} is missing a non-empty {field}"
-            for i, tool in enumerate(tools)
-            for field in ("id", "name", "why")
-            if not (isinstance(tool, dict) and isinstance(tool.get(field), str) and tool[field].strip())
-        ]
-        if not (isinstance(body.get("explanation"), str) and body["explanation"].strip()):
-            errors.append("recommendation has no explanation")
-        return errors
+        return _recommendation_errors(body)
     if kind == "clarification":
-        errors = []
-        question = body.get("question")
-        if not (isinstance(question, str) and question.strip().endswith("?")):
-            errors.append("question must end with '?'")
-        choices = body.get("choices")
-        if choices is not None and not (isinstance(choices, list) and 2 <= len(choices) <= 5):
-            errors.append("choices must have 2 to 5 items")
-        return errors
+        return _clarification_errors(body)
     return [f"unknown response type {kind!r}"]
 
 
@@ -72,19 +113,19 @@ def score(case: dict, status: int, body: object, catalogue: dict[str, dict]) -> 
         result.update(schema_errors=[f"HTTP {status}"], outcome_ok=False)
         return result
 
-    result["schema_errors"] = _schema_errors(body)
+    result["schema_errors"] = schema_errors(body)
     if result["schema_errors"]:
         result["outcome_ok"] = False
         return result
 
-    assert isinstance(body, dict)  # _schema_errors rejects anything else
+    assert isinstance(body, dict)  # schema_errors rejects anything else
     kind = body["type"]
     result["outcome"] = kind
     result["outcome_ok"] = kind in case["expect"]
 
     if kind == "clarification":
         texts = [body["question"], *body.get("choices", [])]
-        result["wording_violations"] = banned_phrases([body["question"]])
+        result["wording_violations"] = banned_phrases(texts)
         result["ungrounded"] = [
             f"{name} (named in text)" for name in unreturned_mentions(texts, set(), catalogue)
         ]
