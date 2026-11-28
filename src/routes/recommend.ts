@@ -6,7 +6,6 @@ import {
   type AgentResult,
   newRunStats,
   type RunStats,
-  runAgent,
   type Turn,
   turnsSchema,
 } from "../lib/agent.js";
@@ -56,18 +55,13 @@ function classify(error: unknown, client: AbortSignal, deadline: AbortSignal): F
 }
 
 /**
- * The agent is injectable so tests can exercise every response path without paid calls.
- * EVAL_INCLUDE_USAGE=1 adds per-run token counts to each response for local evaluation
- * runs; production leaves it unset. Each request has one time budget (REQUEST_BUDGET_MS);
- * the agent gets a signal that aborts when the budget runs out or the client disconnects.
+ * The agent is passed in: src/server.ts wires the live one, and tests exercise every
+ * response path with fakes and no paid calls. Each request has one time budget
+ * (REQUEST_BUDGET_MS); the agent gets a signal that aborts when the budget runs out or the
+ * client disconnects.
  */
 export function createRecommendRoute(
-  runAgentFn: RunAgentFn = (turns, { signal, stats }) =>
-    runAgent(turns, undefined, {
-      includeUsage: process.env.EVAL_INCLUDE_USAGE === "1",
-      signal,
-      stats,
-    }),
+  runAgentFn: RunAgentFn,
   { budgetMs = REQUEST_BUDGET_MS }: RecommendRouteOptions = {}
 ) {
   const route = new Hono();
@@ -128,5 +122,3 @@ export function createRecommendRoute(
 
   return route;
 }
-
-export const recommendRoute = createRecommendRoute();

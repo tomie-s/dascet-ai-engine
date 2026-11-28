@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-process.env.SUPABASE_URL ??= "http://127.0.0.1:54321";
-process.env.SUPABASE_SERVICE_ROLE_KEY ??= "test-service-role-key";
+const { createApp } = await import("../src/app.js");
+const { BODY_TOO_LARGE_MESSAGE, createRecommendRoute, INVALID_REQUEST_MESSAGE, MAX_BODY_BYTES } =
+  await import("../src/routes/recommend.js");
 
-const { app } = await import("../src/app.js");
+// The real routes and validation; the agent must never run for these requests.
+const app = createApp({
+  recommend: createRecommendRoute(async () => assert.fail("the agent should not run")),
+});
 
 test("root describes the API", async () => {
   const response = await app.request("/");
@@ -26,9 +30,6 @@ test("health endpoint reports success", async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: "ok" });
 });
-
-const { BODY_TOO_LARGE_MESSAGE, createRecommendRoute, INVALID_REQUEST_MESSAGE, MAX_BODY_BYTES } =
-  await import("../src/routes/recommend.js");
 
 const user = (content: string) => ({ role: "user", content });
 const assistant = (content: string) => ({ role: "assistant", content });
@@ -208,7 +209,6 @@ for (const testCase of [
 
 // --- rate limit in the production app composition ---
 
-const { createApp } = await import("../src/app.js");
 const { createRateLimiter } = await import("../src/lib/rate-limit.js");
 
 function limitedApp() {

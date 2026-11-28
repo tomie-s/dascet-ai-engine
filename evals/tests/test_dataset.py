@@ -6,6 +6,9 @@ import pytest
 from harness.cases import load_cases
 from harness.catalogue import COUNSELLING_NAME
 
+# Every test here reads the live catalogue from Supabase.
+pytestmark = pytest.mark.live
+
 CASES = load_cases()
 
 

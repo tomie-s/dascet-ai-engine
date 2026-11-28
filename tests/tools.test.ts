@@ -8,9 +8,9 @@ import {
 } from "../src/lib/prompt.js";
 import {
   AGENT_LIMITS,
-  AGENT_MODEL,
   AGENT_TOOLS,
   askClarifyingQuestionInputSchema,
+  DEFAULT_AGENT_MODEL,
   parseToolCall,
   searchToolsInputSchema,
   submitRecommendationInputSchema,
@@ -153,7 +153,7 @@ test("agent limits bound cost and conversation size", () => {
     maxTurns: 3,
     maxTokensPerCall: 4_096,
   });
-  assert.equal(AGENT_MODEL, "claude-haiku-5-5");
+  assert.equal(DEFAULT_AGENT_MODEL, "claude-haiku-5-5");
 });
 
 // --- prompts ---

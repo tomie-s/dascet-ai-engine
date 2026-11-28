@@ -25,6 +25,7 @@ def base_url(request, replayed) -> str | None:
     return url
 
 
+@pytest.mark.live
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
 def test_e2e(case, base_url, replayed, http, catalogue):
     if replayed is not None:

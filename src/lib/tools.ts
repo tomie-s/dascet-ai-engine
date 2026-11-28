@@ -3,10 +3,11 @@ import { z } from "zod";
 import { recommendationSchema } from "./recommendation-response.js";
 
 /**
- * Cheapest current model. The AGENT_MODEL environment variable overrides it for
- * evaluation runs (for example, comparing a Sonnet model); production leaves it unset.
+ * Cheapest current model. The AGENT_MODEL environment variable (read in src/config.ts)
+ * overrides it for evaluation runs, for example to compare a Sonnet model; production
+ * leaves it unset.
  */
-export const AGENT_MODEL = process.env.AGENT_MODEL?.trim() || "claude-haiku-5-5";
+export const DEFAULT_AGENT_MODEL = "claude-haiku-5-5";
 
 /**
  * Hard per-request bounds. They cap the worst-case cost of a single request
@@ -39,10 +40,10 @@ const toolInputSchemas = {
 
 export type AgentToolName = keyof typeof toolInputSchemas;
 
-export type ToolCall =
-  | { name: "search_tools"; input: z.infer<typeof searchToolsInputSchema> }
-  | { name: "ask_clarifying_question"; input: z.infer<typeof askClarifyingQuestionInputSchema> }
-  | { name: "submit_recommendation"; input: z.infer<typeof submitRecommendationInputSchema> };
+/** A validated tool call: each tool's name with the input its schema produces. */
+export type ToolCall = {
+  [Name in AgentToolName]: { name: Name; input: z.infer<(typeof toolInputSchemas)[Name]> };
+}[AgentToolName];
 
 export class ToolCallError extends Error {
   constructor(message: string) {

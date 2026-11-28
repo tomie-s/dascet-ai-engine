@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_AGENT_MODEL } from "./lib/tools.js";
 
 const envSchema = z.object({
   SUPABASE_URL: z.string().trim().url(),
@@ -14,6 +15,12 @@ export type Config = {
   voyageApiKey: string;
   anthropicApiKey: string;
   port: number;
+  /** AGENT_MODEL overrides the default model, for evaluation runs only. */
+  agentModel: string;
+  /** EVAL_INCLUDE_USAGE=1 adds token counts to each response, for local evaluation only. */
+  includeUsage: boolean;
+  /** NODE_ENV=production turns on the rate limits. */
+  production: boolean;
 };
 
 export class ConfigError extends Error {
@@ -25,7 +32,8 @@ export class ConfigError extends Error {
 
 /**
  * Validates the server's environment, reporting every problem at once.
- * Messages name variables only — secret values are never included.
+ * Messages name variables only — secret values are never included. This is the
+ * only place the server reads the environment.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = envSchema.safeParse(env);
@@ -53,5 +61,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     voyageApiKey: values.VOYAGE_API_KEY,
     anthropicApiKey: values.ANTHROPIC_API_KEY,
     port: values.PORT,
+    agentModel: env.AGENT_MODEL?.trim() || DEFAULT_AGENT_MODEL,
+    includeUsage: env.EVAL_INCLUDE_USAGE === "1",
+    production: env.NODE_ENV === "production",
   };
 }

@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { VoyageAIClient } from "voyageai";
-import { supabase } from "../src/lib/supabase.js";
+import { supabaseFromEnv } from "../src/lib/supabase.js";
+
+const supabase = supabaseFromEnv();
 
 const QUERY = "I'm a Canadian beginner who wants to start investing with a small amount of money";
 

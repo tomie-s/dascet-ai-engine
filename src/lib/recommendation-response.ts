@@ -21,6 +21,7 @@ type RecommendationCandidate = {
 
 export type Recommendation = z.infer<typeof recommendationSchema>;
 
+/** Used only by the historical single-shot baseline in experiments/05-single-shot-baseline.ts. */
 export function parseModelResponse(
   rawText: string,
   candidates: RecommendationCandidate[]

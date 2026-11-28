@@ -50,6 +50,7 @@ export const SAFETY_RULES = `- Assume the user is in Canada unless they explicit
 - If a product is not available in Canada, clearly say so.
 - Copy each product ID and name exactly from the candidate list.`;
 
+/** Used only by the historical single-shot baseline in experiments/05-single-shot-baseline.ts. */
 export const RECOMMENDATION_SYSTEM_PROMPT = `${ASSISTANT_ROLE}
 
 Rules you must always follow:
@@ -120,6 +121,7 @@ export function serializePromptData(value: unknown): string {
     .replace(/\u2029/g, "\\u2029");
 }
 
+/** Used only by the historical single-shot baseline in experiments/05-single-shot-baseline.ts. */
 export function buildRecommendationPrompt(message: string, tools: PromptTool[]): string {
   const quantityGuidance =
     tools.length >= 2
