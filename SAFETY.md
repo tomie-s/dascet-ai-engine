@@ -63,7 +63,7 @@ Limits of the engine itself:
 - **A dated catalogue.** The catalogue is a July 2026 snapshot. Products, rates, and fees may have changed.
 - **Opinions in the catalogue text.** Many product descriptions contain phrases the engine is told not to use ("worth a serious look", "hard to beat", "Competitive"). The agent reads them in search results, which may contribute to its occasional wording slips. They have not been cleaned.
 - **Products named in text.** The engine checks the products it returns, but not product names inside its explanations or questions. A prompt rule and the eval check cover these, and rare slips are possible.
-- **In-memory rate limits.** Counters reset when the server restarts or wakes from sleep, and the per-IP limit relies on the `X-Real-IP` header set by Railway's edge.
+- **In-memory rate limits.** Counters reset when the server restarts or wakes from sleep, and the per-IP limit relies on the `X-Real-IP` header set by Railway's edge. On 2026-11-28, six requests that each sent a different `X-Real-IP` were still counted as one client, so the edge replaces the header and a client cannot choose its own key.
 - **No Voyage AI spend cap.** The Anthropic workspace has a monthly limit; Voyage AI usage is bounded only by the rate limits.
 
 Limits of the evaluation (eval set size, one author, few runs per setting, word-based checks) are in [EVALUATION.md, section 6](EVALUATION.md#6-limitations).

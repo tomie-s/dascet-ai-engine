@@ -1,0 +1,5 @@
+{
+  "type": "clarification",
+  "question": "What would you like help with today?",
+  "choices": ["Saving money", "Paying down debt", "Building credit", "Investing", "Something else"]
+}

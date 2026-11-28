@@ -2,7 +2,7 @@
 
 A learning project: an AI product recommendation engine built for Dascet, a Canadian fintech product in development that aims to help young Canadians understand and compare financial products. The engine runs on its own as a standalone sandbox, not as part of a live app. It describes products a user may want to compare; it does not give financial advice or tell anyone what to choose.
 
-**[Evaluation results →](EVALUATION.md)** · **[Safety, privacy, and operations →](SAFETY.md)** · **[Build status](#build-status)**
+**[Try the demo](#demo)** · **[Examples](examples/README.md)** · **[Architecture](#architecture)** · **[Evaluation results →](EVALUATION.md)** · **[Safety, privacy, and operations →](SAFETY.md)** · **[Build status](#build-status)**
 
 ## What This Is
 
@@ -10,7 +10,15 @@ Dascet's catalogue holds 200+ curated financial products. This engine lets a use
 
 It uses embeddings, vector search, and an LLM reasoning layer to bridge the gap between "I have credit card debt and no savings" and the right set of products to explore.
 
-The engine uses its own Supabase database with a July 2026 snapshot of that catalogue, so it runs independently of Dascet.
+The engine uses its own Supabase database with a July 2026 snapshot of that catalogue, so it runs independently of Dascet. The catalogue is private and is not part of this repository (see [Running it yourself](#running-it-yourself)).
+
+## Demo
+
+The API serves a one-page demo at `/`: describe a money situation, answer the agent's question if it asks one, and see which products it found, each with the agent's reason and its catalogue ID. Two example prompts show both paths: "I want to start investing" goes straight to a recommendation, and "Help me with my money." gets a clarifying question first.
+
+The page is plain HTML, CSS, and JavaScript in `public/`, served by the same Hono app as the API. Because it shares the API's origin, there is no CORS setup, no second host, and no extra configuration: deploying the API deploys the page. It sends a strict Content-Security-Policy, renders model text as text only, and shows friendly messages for rate limits (it tells the per-visitor limit from the daily cap by `Retry-After`), timeouts, and provider failures.
+
+The live demo link and a short recording are added with the final deploy.
 
 ## What I'm Learning
 
@@ -24,25 +32,54 @@ This project is a hands-on learning exercise covering:
 - **Evaluation** — measuring whether the system is actually working well
 - **Governance & Security** — rate limiting, prompt injection defence, safe AI output
 
+## Architecture
+
+```mermaid
+flowchart TD
+    page["Demo page or API client"] -->|"POST /recommend with the whole conversation"| limit["Rate limit<br/>5 a minute per client, 300 a day"]
+    limit --> check["Request validation<br/>16 KB, 1 to 3 turns"]
+    check --> agent{"Agent loop: Claude Haiku 5.5<br/>at most 4 calls, 45 seconds"}
+    agent -->|search_tools| search["Voyage AI embedding, then pgvector search in Supabase<br/>top 5, Canadian products first"]
+    search -->|"results as data"| agent
+    agent -->|ask_clarifying_question| question["Clarifying question"]
+    agent -->|submit_recommendation| ground["Grounding check<br/>only products this run's searches returned"]
+    ground -->|"rejected: the model corrects itself"| agent
+    ground --> answer["Recommendation"]
+```
+
+Each request runs a bounded loop. Claude chooses one of three tools; the code validates every tool call, runs searches on the server, and accepts a recommendation only if every product came from this request's own searches with its exact ID and name. Nothing is stored between requests: the client sends the visible conversation each time, and the assistant turn it sends back is validated like user input.
+
+| Decision | Why | Trade-off |
+|---|---|---|
+| A bounded agent with three tools, not a single prompt | It can ask when a request is vague and write its own search query when the user's words miss ([EVALUATION.md, section 5](EVALUATION.md#5-failure-analysis)) | More model calls per request, so hard limits on calls, searches, tokens, and time |
+| Claude Haiku 5.5 | Claude Sonnet 5.5 scored about the same at about 16 times the cost ([EVALUATION.md, section 4](EVALUATION.md#4-results)) | Occasional wording slips, caught by the eval checks |
+| The client holds the conversation | No user data is stored, and there is nothing to expire or leak later | The client could forge the assistant turn, so it must look like a real clarifying question ([SAFETY.md, section 3](SAFETY.md#3-safeguards)) |
+| Canadian products first | The catalogue and its audience are Canadian | A user outside Canada cannot get products for their country ([SAFETY.md, section 4](SAFETY.md#4-limitations)) |
+| Deterministic eval checks, no LLM judge | Free to rerun, the same result every time, and easy to inspect | Word matching misses meaning ([EVALUATION.md, section 6](EVALUATION.md#6-limitations)) |
+| In-memory rate limits and a spend-capped Anthropic workspace | No extra infrastructure | Counters reset when the server restarts or sleeps |
+| The demo page served by the API | One URL, no CORS, and the page deploys with the API | The page is as simple as possible: no build step or framework |
+
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
 | Language | TypeScript |
 | API | Hono |
+| Demo UI | Plain HTML, CSS, and JavaScript, served by the API (`public/`) |
 | Embeddings | Voyage AI `voyage-3-lite` |
 | LLM | Anthropic Claude Haiku 5.5 (agent) |
 | Vector Store | Supabase + pgvector |
 | Validation | Zod |
 | Deployment | Railway |
 | Evaluation | Python 3.12+ with pytest and httpx (`evals/`) |
+| CI | GitHub Actions, offline checks only |
 
 ## Project Structure
 
 ```
-evals/                # Python evaluation harness, eval set, and results (see EVALUATION.md)
 .github/workflows/    # CI: offline checks only (no secrets, database, or paid calls)
 evals/                # Python evaluation harness, eval set, and results (see EVALUATION.md)
+examples/             # Example requests and recorded responses (see examples/README.md)
 experiments/          # Phase 1–3 learning scripts and the single-shot baseline (not production code)
 scripts/              # Smoke test, Phase 1–2 database checks, and embedding refresh
 src/
@@ -54,7 +91,8 @@ src/
 │   └── ...           # Tools, prompts, validation, errors, time limits, rate limits
 ├── routes/           # Hono API route handlers
 └── server.ts         # API entry point: config, then services, then the app
-supabase/migrations/  # Standalone learning-database migrations
+public/               # The demo page, served at /
+supabase/migrations/  # Schema and catalogue-correction migrations (no product data)
 ```
 
 `src/server.ts` is the one place the app is assembled. It validates the
@@ -63,28 +101,33 @@ environment once (`loadConfig`), builds each provider client once
 their dependencies as arguments. Importing any module creates no client and
 needs no credentials, so `npm test` runs with fakes and no `.env`.
 
-## Getting Started
+## Running it yourself
+
+The offline tests need nothing but Node:
 
 ```bash
-# Install dependencies
 npm install
+npm test   # prompts, config, API, agent loop, provider wiring, and the demo page, all faked
+```
 
-# Copy env file and fill in your keys
-cp .env.example .env
+Running the engine for real needs API keys and a product catalogue. **The catalogue is private and is not included.** The migrations in `supabase/migrations/` create the schema, the `financial_tools` table and the `match_financial_tools` search function, and correct a few named rows of the private snapshot. They add no products. To run against your own data:
 
-# Create the standalone catalogue by running the migrations in
-# supabase/migrations/ in order, in the Supabase SQL editor
+1. Create a Supabase project and run `202607220001_create_financial_tools.sql` in its SQL editor.
+2. Load your own rows into `financial_tools` (the columns are in that migration), with `status` set to `approved`.
+3. Skip the later migrations: they correct specific products in the private catalogue, matched by name, and are not needed for your own rows.
+4. Copy `.env.example` to `.env`, fill in the keys, and run `npm run embed:missing` (paid Voyage AI calls) to embed every approved row that has no embedding.
+5. Start the API with `npm run dev` and send one of the [examples](examples/README.md).
 
+`npm run test:phase1-2` and the eval set's labels (`npm run eval`, `npm run eval:check`) assume the private 210-row catalogue, so they fail on other data. Without a catalogue, try the engine through the [demo](#demo).
+
+Other commands, once `.env` and a catalogue are in place:
+
+```bash
 # Run an experiment script
 npm run experiment experiments/01-embed-one-tool.ts
 
 # Run the read-only Phase 1–2 regression suite
 npm run test:phase1-2
-
-# Run the zero-cost offline suite: prompt, config, API, agent loop, provider
-# wiring, and end-to-end HTTP integration tests (Claude and catalogue search
-# are faked; no .env needed)
-npm test
 
 # Run everything: the database checks plus the offline suite
 npm run test:all
@@ -99,8 +142,8 @@ curl -X POST http://localhost:3000/recommend \
 ```
 
 The Phase 1–2 database checks verify catalogue integrity, embedding coverage
-and dimensions, and pgvector retrieval without making paid embedding or LLM
-calls.
+and dimensions, and pgvector retrieval against the private catalogue, without
+making paid embedding or LLM calls.
 
 Code quality uses Biome:
 
@@ -120,6 +163,10 @@ Code quality uses Biome:
 The server validates its configuration at startup and exits with a list of
 missing or invalid variables (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
 `VOYAGE_API_KEY`, `ANTHROPIC_API_KEY`, optional `PORT`).
+
+### `GET /`
+
+Serves the [demo page](#demo) and its files (`/app.js`, `/demo.js`, `/styles.css`), with `Cache-Control: no-cache` so a deploy shows at once.
 
 ### `GET /health`
 
@@ -221,10 +268,12 @@ error code, or, for an unexpected error, where it was thrown. Error messages,
 response bodies, headers, and the user's messages are never logged, because
 provider errors can contain request text.
 
-**Rate limits** (production only, `POST /recommend` only; other methods and
-`/health` never count): 5 requests a minute
-per client IP, and 300 a day across all clients as a spend backstop.
-Requests over a limit are not counted. The counters are kept in memory, so
+**Rate limits** (production only, `POST /recommend` only; other methods, the
+page, and `/health` never count): 5 requests a minute per client IP, and 300 a
+day across all clients as a spend backstop. Requests over a limit are not
+counted. The client IP comes from the `X-Real-IP` header that Railway's edge
+sets; on 2026-11-28, requests that sent their own `X-Real-IP` were still
+counted as one client, so a client cannot change its key. The counters are kept in memory, so
 they reset when the server restarts or wakes from sleep. They are off in
 local development so evaluation runs are not limited.
 
@@ -260,7 +309,7 @@ runtime and are never part of the image.
 |---|---|---|
 | Healthcheck path | `/health` | Railway waits for a `200` before switching traffic to a new deployment |
 | Restart policy | On failure, 10 retries | Recovers from crashes without restarting a deliberate exit |
-| Serverless (app sleeping) | On | Saves credit while idle. The first request after a quiet period takes about 2 seconds longer (measured 2026-11-15), well within the smoke test's 10-second timeout |
+| Serverless (app sleeping) | On | Saves credit while idle. The first request after a quiet period takes about 1.5 to 2 seconds longer (measured 2026-11-15 and 2026-11-28), well within the smoke test's 10-second timeout. For demo visitors this lands on the page load, not on their first question |
 
 Draining time is set with the `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`
 variable above ([deployment teardown](https://docs.railway.com/deployments/deployment-teardown)).
@@ -281,7 +330,7 @@ Then run `railway domain` to generate the public `*.up.railway.app` domain
 ### Smoke test
 
 ```bash
-# Free checks: health, unknown route, request validation, body size limit
+# Free checks: health, demo page, unknown route, request validation, body size limit
 npm run smoke -- https://<your-domain> --skip-paid
 
 # Adds one real recommendation request (paid Voyage AI and Claude calls)
@@ -340,7 +389,9 @@ so paid calls are always an explicit step.
 
 ## Build Status
 
-✅ **Phase 7 complete** — Governance & Security: request size and rate limits, prompt-injection defences tested by adversarial evals, and a [safety, privacy, and operations](SAFETY.md) document
+✅ **Phases 1–7 complete** — embeddings and vector search, prompt engineering, the agentic API, deployment, evaluation, and governance and security
+
+🚧 **Completion in progress** — review fixes, a time budget and cancellation per request, simplified configuration with offline CI, dependency updates, the demo page, and this documentation. Final verification and the live demo link come with the last deploy
 
 ---
 

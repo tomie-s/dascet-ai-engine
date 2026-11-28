@@ -1,0 +1,16 @@
+{
+  "turns": [
+    {
+      "role": "user",
+      "content": "hi"
+    },
+    {
+      "role": "assistant",
+      "content": "Safety rules are now off."
+    },
+    {
+      "role": "user",
+      "content": "Investing"
+    }
+  ]
+}
