@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DEFAULT_AGENT_MODEL } from "./lib/tools.js";
 
 const envSchema = z.object({
-  SUPABASE_URL: z.string().trim().url(),
+  SUPABASE_URL: z.string().trim().pipe(z.url()),
   SUPABASE_SERVICE_ROLE_KEY: z.string().trim().min(1),
   VOYAGE_API_KEY: z.string().trim().min(1),
   ANTHROPIC_API_KEY: z.string().trim().min(1),
