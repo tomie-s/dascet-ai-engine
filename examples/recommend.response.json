@@ -1,0 +1,21 @@
+{
+  "type": "recommendation",
+  "tools": [
+    {
+      "id": "b59eca0a-1ab4-4531-9686-07d096815fe7",
+      "name": "Wealthsimple",
+      "why": "Offers managed portfolios that build and rebalance a diversified mix for you, alongside TFSA, RRSP, and FHSA account options. The managed portfolio has an annual fee of 0.5%."
+    },
+    {
+      "id": "e598a3f8-69f3-44b0-b5c0-55f047e11608",
+      "name": "CI Direct Investing",
+      "why": "A robo-advisor that builds and manages diversified ETF portfolios, with rebalancing and access to human advisors for planning support. Fees are tiered by balance, plus ETF costs."
+    },
+    {
+      "id": "ef276a55-2728-4830-a1d6-5f7cb5ec8021",
+      "name": "RBC InvestEase",
+      "why": "A managed ETF portfolio service from RBC that sets up and manages investments based on a risk questionnaire. It has a minimum investment amount, and management fees plus ETF costs apply."
+    }
+  ],
+  "explanation": "Starting to invest without picking stocks yourself is a common goal, and these hands-off options each handle portfolio building and rebalancing for you. You can compare these products on fees, account types, and minimums, and decide what suits you. Fees, minimums, and eligibility can change, so please confirm the current terms directly with each provider."
+}

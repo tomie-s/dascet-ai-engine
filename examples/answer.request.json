@@ -1,0 +1,16 @@
+{
+  "turns": [
+    {
+      "role": "user",
+      "content": "I need help with money."
+    },
+    {
+      "role": "assistant",
+      "content": "What would you like help with?"
+    },
+    {
+      "role": "user",
+      "content": "Paying down debt."
+    }
+  ]
+}

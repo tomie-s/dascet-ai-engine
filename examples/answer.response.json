@@ -1,0 +1,16 @@
+{
+  "type": "recommendation",
+  "tools": [
+    {
+      "id": "a362a427-492b-40e0-9b1e-20a5ee90660d",
+      "name": "Credit Counselling Society",
+      "why": "This is a Canadian non-profit that offers free or low-cost confidential counselling, budgeting help, and financial education for people working on debt. It can also review a Debt Management Program, which consolidates unsecured debts into one payment, and it does not cover secured debts like mortgages."
+    },
+    {
+      "id": "40e68de5-8cd8-4952-bab2-affde6a95fd8",
+      "name": "Loans Canada",
+      "why": "This is a comparison platform that gathers personal loan and debt consolidation offers from partner lenders in one place. A consolidation loan replaces or restructures your existing debt rather than eliminating it, and rates, fees, eligibility, and total borrowing costs vary by lender, so confirm all terms with the provider before you agree."
+    }
+  ],
+  "explanation": "Dealing with debt can feel stressful, and there are a few different paths to look at. Because debt-related choices often involve several options, you may want to start with free counselling and education before deciding on any new borrowing. You can compare these products and decide what makes sense for your situation, and remember to confirm rates, fees, and eligibility directly with each provider."
+}
