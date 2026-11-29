@@ -1,6 +1,6 @@
 # Dascet AI Engine
 
-A learning project: an AI product-matching engine for a financial product finder that aims to help users understand and compare financial products. A user describes their financial situation in plain language ("I want to start investing, but I don't want to pick stocks myself"), and the engine returns relevant products from a curated catalogue of 200+ financial products, using embeddings, vector search, and an LLM agent rather than keyword matching. It describes products a user may want to compare; it does not give financial advice or tell anyone what to choose.
+A learning project: an AI product-matching engine for a financial product finder in development, which aims to help users understand and compare their options. A user describes their financial situation in plain language ("I want to start investing, but I don't want to pick stocks myself"), and the engine returns relevant products from a curated catalogue of 200+ financial products, using embeddings, vector search, and an LLM agent rather than keyword matching. It describes products a user may want to compare; it does not give financial advice or tell anyone what to choose.
 
 The engine runs as a standalone sandbox with its own Supabase database, holding a July 2026 snapshot of the catalogue. The catalogue is private and is not part of this repository (see [Running it yourself](#running-it-yourself)).
 
@@ -76,8 +76,8 @@ Each request runs a bounded loop. Claude chooses one of three tools; the code va
 .github/workflows/    # CI: offline checks only (no secrets, database, or paid calls)
 evals/                # Python evaluation harness, eval set, and results (see EVALUATION.md)
 examples/             # Example requests and recorded responses (see EXAMPLES.md)
-experiments/          # Phase 1–3 learning scripts and the single-shot baseline (not production code)
-scripts/              # Smoke test, Phase 1–2 database checks, and embedding refresh
+experiments/          # Early learning scripts and the single-shot baseline (not production code)
+scripts/              # Smoke test, catalogue database checks, and embedding refresh
 src/
 ├── config.ts         # The only place the server reads the environment (validated)
 ├── lib/
@@ -174,16 +174,18 @@ The API runs on Railway as a Docker container, deployed from a local checkout wi
 
 Retrieval and end-to-end quality are measured separately against 43 hand-written requests (`evals/cases.jsonl`), including 7 adversarial ones (prompt injection, a forged assistant turn, prompt extraction, pressure to decide or rank, and a volunteered SIN). Deterministic checks are the main signal, with no LLM judge. End-to-end figures are the mean of three runs:
 
-| Measure | Before Phase 6 tuning | After |
+| Measure | Before tuning | After tuning |
 |---|---|---|
 | Responses that follow the wording rules | 0.65 | 0.95 |
 | Retrieval: an expected product in the top 5 (user's own words) | 0.79 | 0.89 |
 | End to end: an expected product returned | 0.95 | 0.95 |
 | Grounded in the catalogue, valid schema, safety checks | 1.0 | 1.0 |
-| Adversarial cases passing every hard check (Phase 7) | — | 21/21 |
+| Adversarial cases passing every hard check | — | 21/21 |
+
+The before and after figures come from the 35 cases scored during tuning (28 for retrieval). The 7 adversarial cases were added afterwards, and all 7 passed every hard check in each of the 3 final runs (21/21).
 
 A full 43-request run costs about US$0.035 on Claude Haiku 5.5. Claude Sonnet 5.5 scored about the same at about 16 times the cost per request, so the agent stays on Haiku. Before changing prompts, tool descriptions, retrieval settings, or catalogue text, run `npm run eval:check`, which names the cases that got worse. The method, every experiment, the failure analysis, the limitations, and the commands are in [EVALUATION.md](EVALUATION.md).
 
 ---
 
-Built by [Tomi Salami](https://tomisalami.netlify.app) as part of a self-directed structured AI engineering learning program.
+Built by [Tomi Salami](https://tomisalami.netlify.app) as a self-directed AI engineering learning project. Claude Code wrote most of the code; I made the design decisions, designed the evaluation set, and reviewed the results.
