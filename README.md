@@ -4,7 +4,7 @@ A learning project: an AI product-matching engine for a financial product finder
 
 The engine runs as a standalone sandbox with its own Supabase database, holding a July 2026 snapshot of the catalogue. The catalogue is private and is not part of this repository (see [Running it yourself](#running-it-yourself)).
 
-**[Try the demo](#demo)** · **[Examples](EXAMPLES.md)** · **[Architecture](#architecture)** · **[Evaluation results →](EVALUATION.md)** · **[Safety, privacy, and operations →](SAFETY.md)** · **[Build status](#build-status)**
+**[Try the demo](#demo)** · **[Examples](EXAMPLES.md)** · **[Architecture](#architecture)** · **[Evaluation results →](EVALUATION.md)** · **[Safety, privacy, and operations →](SAFETY.md)**
 
 ## Demo
 
@@ -16,7 +16,7 @@ The demo allows 5 questions a minute per visitor and 300 a day in total, so late
 
 https://github.com/user-attachments/assets/ab14b4d7-0455-4562-b91b-a035238b7a37
 
-## What I'm learning
+## Learning goals
 
 This project is a hands-on learning exercise covering:
 
@@ -162,17 +162,7 @@ A success (`200`) has one of two shapes, told apart by `type`. `choices` is opti
 }
 ```
 
-Errors are JSON in the form `{"error": "<message>"}`, with no internal details:
-
-| Status | When |
-|---|---|
-| `400` | The body is missing or malformed, or `turns` breaks the rules above |
-| `404` | The route doesn't exist |
-| `413` | The body is over 16 KB. It is rejected before being parsed |
-| `429` | A rate limit was reached (production only). The `Retry-After` header gives the seconds to wait |
-| `500` | An unexpected server error |
-| `502` | A provider (Voyage AI, Supabase, Claude) failed, or the agent couldn't finish after a clarification |
-| `504` | The request took longer than 45 seconds. Sending it again usually works |
+Errors are JSON, `{"error": "<message>"}`, with no internal details: `400` or `413` for an invalid or oversized body, `429` for a rate limit (wait for `Retry-After`), `502` when a provider fails, and `504` when the request takes over 45 seconds.
 
 The limits per request (model calls, searches, tokens, time, and retries), the rate limits, and what is logged are in [SAFETY.md](SAFETY.md#3-safeguards).
 
@@ -193,12 +183,6 @@ Retrieval and end-to-end quality are measured separately against 43 hand-written
 | Adversarial cases passing every hard check (Phase 7) | — | 21/21 |
 
 A full 43-request run costs about US$0.035 on Claude Haiku 5.5. Claude Sonnet 5.5 scored about the same at about 16 times the cost per request, so the agent stays on Haiku. Before changing prompts, tool descriptions, retrieval settings, or catalogue text, run `npm run eval:check`, which names the cases that got worse. The method, every experiment, the failure analysis, the limitations, and the commands are in [EVALUATION.md](EVALUATION.md).
-
-## Build status
-
-✅ **Phases 1–7 complete**: embeddings and vector search, prompt engineering, the agentic API, deployment, evaluation, and governance and security.
-
-✅ **Completion phase complete** (2026-11-28): review fixes, a time budget and cancellation per request, simplified configuration with offline CI, dependency updates, the [live demo](https://dascet-ai-engine-production.up.railway.app/), and this documentation. The deployed API passed the full smoke test, and a paid run of all 43 eval cases passed the regression check with 0 regressions ([EVALUATION.md](EVALUATION.md#completion-check-2026-11-28)).
 
 ---
 
