@@ -1,6 +1,6 @@
 # Dascet AI Engine
 
-A learning project: an AI product-matching engine for a financial product finder in development, which aims to help users understand and compare their options. A user describes their financial situation in plain language ("I want to start investing, but I don't want to pick stocks myself"), and the engine returns relevant products from a curated catalogue of 200+ financial products, using embeddings, vector search, and an LLM agent rather than keyword matching. It describes products a user may want to compare; it does not give financial advice or tell anyone what to choose.
+A learning project: an AI product-matching engine for a financial product finder that aims to help users understand and compare their options. A user describes their financial situation in plain language ("I want to start investing, but I don't want to pick stocks myself"), and the engine returns relevant products from a curated catalogue of 200+ financial products, using embeddings, vector search, and an LLM agent rather than keyword matching. It describes products a user may want to compare; it does not give financial advice or tell anyone what to choose.
 
 The engine runs as a standalone sandbox with its own Supabase database, holding a July 2026 snapshot of the catalogue. The catalogue is private and is not part of this repository (see [Running it yourself](#running-it-yourself)).
 
