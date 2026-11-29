@@ -10,6 +10,9 @@ The engine runs as a standalone sandbox with its own Supabase database, holding 
 
 **Live demo: <https://dascet-ai-engine-production.up.railway.app/>**
 
+> [!NOTE]
+> The live demo is a learning project and may be paused or taken down at any time.
+
 Describe a money situation, answer the agent's question if it asks one, and see which products it found, each with the agent's reason and its catalogue ID. The two example prompts show both paths: "I want to start investing" goes straight to a list of products, and "Help me with my money." gets a clarifying question first. The page is plain HTML, CSS, and JavaScript in `public/`, served by the API itself, so deploying the API deploys the page.
 
 The demo allows 5 questions a minute per visitor and 300 a day in total, so late in a busy day it may say "try again tomorrow". The first visit after a quiet period takes a second or two longer while the service wakes up. This recording shows the clarify-then-match flow:
